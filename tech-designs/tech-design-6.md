@@ -88,6 +88,7 @@
 
 - Завантаження кастомних файлів обкладинок плейлиста на S3/CDN (поки використовується обкладинка першого треку або стильний плейсхолдер).
 - Спільне редагування плейлистів кількома користувачами (collaborative playlists).
+- Анонімний перегляд публічних плейлистів без авторизації (усі маршрути `/app/*` залишаються під `requiresAuth: true`).
 - Пошук по користувацьких плейлистах у загальному пошуку `/app/search` (таб `playlists` у пошуку поки показує порожній стан).
 - Drag-and-drop сортування треків мишкою на фронтенді (бекенд-ендпоінт reorder передбачаємо, але у UI достатньо відображення та відтворення у порядку додавання).
 - Лайк/збереження цілих альбомів та артистів (секції `Albums` і `Artists` у Library залишаються для наступної задачі).
@@ -227,10 +228,9 @@ model PlaylistTrack {
 
 #### 1) Оновлення `packages/shared-types/src/library.ts`
 
-Додаємо канонічні поля `artist`, `album`, `explicit`, `titleVersion` до `FavoriteTrackSummary`, щоб фронтенд міг напряму передавати елементи обраного у `TrackRow`, `TrackMenu`, `ExpandedPlayer` та `usePlayerStore` без втрати ID автора/альбому чи обкладинки високої роздільності:
+Перевірено кодову базу: `FavoriteTrackSummary` наразі використовується лише в `LibraryService`, `LibraryController` та `packages/api-client` (на фронтенді ще не підключений). Тому прибираємо дублюючі плоскі поля (`artistName`, `albumTitle`, `coverUrl`) і фіксуємо одну канонічну структуру, що розширює `TrackSummary`:
 
 ```ts
-import type { ImageSet } from './image.js'
 import type { TrackSummary } from './catalog.js'
 import type { MusicProviderName } from './provider.js'
 
@@ -238,10 +238,6 @@ export interface FavoriteTrackSummary extends TrackSummary {
   id: string
   provider: MusicProviderName
   createdAt: string
-  // Поля нижче зберігаємо для зворотної сумісності або уніфікуємо через TrackSummary:
-  artistName: string
-  albumTitle: string | null
-  coverUrl: string | null
 }
 
 export interface FavoriteStatusResponse {
@@ -250,7 +246,7 @@ export interface FavoriteStatusResponse {
 ```
 
 > [!TIP]
-> Оскільки `TrackSummary` містить `provider`, `providerId`, `title`, `titleVersion`, `duration`, `previewUrl`, `explicit`, `artist: { provider, providerId, name }` та `album: { provider, providerId, title, cover: ImageSet }`, успадкування `FavoriteTrackSummary extends TrackSummary` робить кожен лайкнутий трек повністю сумісним із `TrackRow.vue`, `TrackMenu.vue` та `playerStore.playTrack()`.
+> `TrackSummary` не має поля `id` і містить `provider`, `providerId`, `title`, `titleVersion`, `duration`, `previewUrl`, `explicit`, `artist: { provider, providerId, name }` та `album: { provider, providerId, title, cover: ImageSet }`. Завдяки успадкуванню `FavoriteTrackSummary extends TrackSummary` кожен лайкнутий трек має єдину канонічну модель і напряму сумісний із `TrackRow.vue`, `TrackMenu.vue`, `ExpandedPlayer.vue` та `playerStore.playTrack()` без дублювання полів.
 
 #### 2) Новий файл `packages/shared-types/src/playlists.ts`
 
@@ -366,11 +362,17 @@ pnpm --filter ./packages/* build
      - `albumProviderId: track.album.providerId`
      - `cover: track.album.cover` (JSON `ImageSet`), а `coverUrl: track.album.cover.small || null`
    - В `update` також оновлює метадані (на випадок, якщо старий запис не мав `artistProviderId` / `albumProviderId`).
-2. **`LibraryService.getFavorites(userId, limit, offset)`**:
-   - Мапить кожен запис у `FavoriteTrackSummary`:
-     - Якщо в існуючому рядку відсутні `artistProviderId` або `albumProviderId`, виконує безпечне ліниве дозаповнення через `this.catalogService.getTrack(item.providerId)` (який кешований у Redis на 24 години) та фоново/транзакційно оновлює запис у БД, або фоллбеком повертає порожній рядок без падіння.
-     - Формує `cover: ImageSet` з JSON-поля `item.cover` (або фоллбек з `item.coverUrl` для `small/medium/large/xl`).
-     - Повертає `previewUrl: null` (актуальний `previewUrl` при відтворенні отримує `PlayerService.play()`).
+2. **`LibraryService.getFavorites(userId, limit = 50, offset = 0)`**:
+   - Стабільне детерміноване сортування: `orderBy: [{ createdAt: 'desc' }, { id: 'desc' }]` (узгоджене з `PlayerQueueService`, щоб UI-список і черга ніколи не розходилися).
+   - Ліміти пагінації: за замовчуванням `limit = 50`, максимум `100` (через `PaginationQueryDto`, `limit` можна передати менше/більше до `100`).
+   - **Збагачення старих записів (lazy backfill) та ізоляція збоїв Deezer:**
+     - Якщо в існуючому рядку з БД відсутні `artistProviderId`, `albumProviderId` або `cover` порожній (`null` / `{}`), сервіс намагається отримати деталі через `this.catalogService.getTrack(item.providerId)` (обмеженими батчами по 5 запитів через `Promise.allSettled`, щоб не створювати сплеск запитів у Deezer).
+     - **Гарантія відмовостійкості:** помилка Deezer або `404` для одного конкретного треку перехоплюється локально (`try/catch` / `rejected` у `Promise.allSettled`), логується через `this.logger.warn(...)` і **не ламає** завантаження всього списку обраного. Для такого треку повертається безпечний fallback зі збережених у БД значень:
+       - `artist: { provider: 'deezer', providerId: '', name: item.artistName }`
+       - `album: { provider: 'deezer', providerId: '', title: item.albumTitle ?? '', cover: buildFallbackImageSet(item.coverUrl) }`
+       - У UI за порожнього `providerId` пункти «Перейти до автора» / «Перейти до альбому» відображаються як `disabled`.
+     - **Персистенція оновлених метаданих:** коли `catalogService.getTrack(item.providerId)` повертає дані успішно, сервіс зберігає `artistProviderId`, `albumProviderId`, `titleVersion`, `explicit` та `cover` у `favorite_tracks` (`prisma.favoriteTrack.update({ where: { id: item.id }, data: ... }).catch(...)`) — це гарантує, що запит до Deezer для конкретного старого запису виконується щонайбільше один раз, а збій запису оновлення не зриває відповідь клієнту.
+   - Повертає канонічну `FavoriteTrackSummary` (без дублюючих плоских полів `artistName`/`albumTitle`/`coverUrl`), із `previewUrl: null` (свіжий `previewUrl` при старті треку отримує `PlayerService.play()` / `withFreshPreview()`).
 
 ### 4.2. Новий `PlaylistsModule` (`apps/api/src/modules/playlists/`)
 
@@ -420,31 +422,42 @@ apps/api/src/modules/playlists/
 - `AddPlaylistTrackDto`:
   - `trackId`: `@IsString() @IsNotEmpty()` (Deezer `providerId`).
 - `ReorderPlaylistTracksDto`:
-  - `trackIds`: `@IsArray() @ArrayNotEmpty() @IsString({ each: true })` (Deezer `providerId` у новому порядку).
+  - `trackIds`: `@IsArray() @ArrayNotEmpty() @ArrayUnique() @IsString({ each: true }) @IsNotEmpty({ each: true })` (масив унікальних Deezer `providerId` у новому порядку).
 
 #### Бізнес-логіка та транзакції (`PlaylistsService`)
 
-1. **Upsert каталожних сутностей при додаванні треку (`ensureTrackPersisted`):**
-   - Спочатку викликаємо `const trackDetails = await this.catalogService.getTrack(trackId)` (поза транзакцією БД, щоб не тримати з'єднання PostgreSQL під час зовнішнього HTTP-запиту!).
-   - Якщо трек не знайдено — `NotFoundException`.
+1. **Upsert каталожних сутностей і конкурентне додавання треків (`addTrack`):**
+   - Спочатку викликаємо `const trackDetails = await this.catalogService.getTrack(trackId)` **поза транзакцією БД**, щоб не утримувати з'єднання PostgreSQL під час зовнішнього HTTP-запиту. Якщо трек не знайдено — `NotFoundException`.
    - Усередині `this.prisma.$transaction(async (tx) => { ... })`:
-     1. `tx.artist.upsert({ where: { provider_providerId: { provider: 'DEEZER', providerId: trackDetails.artist.providerId } }, create: { ... }, update: { name: trackDetails.artist.name } })`
-     2. `tx.album.upsert({ where: { provider_providerId: { provider: 'DEEZER', providerId: trackDetails.album.providerId } }, create: { ..., artistId: artist.id, cover: trackDetails.album.cover }, update: { title: trackDetails.album.title, cover: trackDetails.album.cover } })`
-     3. `tx.track.upsert({ where: { provider_providerId: { provider: 'DEEZER', providerId: trackDetails.providerId } }, create: { ..., artistId: artist.id, albumId: album.id, previewUrl: null }, update: { title: trackDetails.title, titleVersion: trackDetails.titleVersion, duration: trackDetails.duration, explicit: trackDetails.explicit } })`
-     4. Перевірка, чи є вже `PlaylistTrack` з `(playlistId, track.id)`. Якщо вже є — повертаємо існуючий запис ідемпотентно (без дубліката та помилки).
-     5. Знаходимо `aggregate({ _max: { position: true } })` по `playlistId`, задаємо `position = (max._max.position ?? -1) + 1`, створюємо `PlaylistTrack` і оновлюємо `playlist.updatedAt`.
+     1. **Захист від race condition для `position`:** беремо песимістичне блокування на рядок плейлиста (`await tx.$executeRaw`SELECT id FROM playlists WHERE id = ${playlistId}::uuid FOR UPDATE``). Якщо рядка не існує — `NotFoundException`; якщо `playlist.userId !== userId` — `ForbiddenException`. Завдяки `FOR UPDATE` усі конкурентні додавання, видалення та reorder для конкретного плейлиста виконуються строго послідовно (без блокування інших плейлистів), і обчислення `MAX(position) + 1` ніколи не дасть однакових позицій.
+     2. `tx.artist.upsert(...)`, `tx.album.upsert(...)`, `tx.track.upsert(...)` (зберігаємо `previewUrl: null`).
+     3. Перевіряємо наявність `PlaylistTrack` за `(playlistId, track.id)`. Якщо трек уже в плейлисті — повертаємо існуючий запис ідемпотентно.
+     4. Знаходимо `aggregate({ _max: { position: true } })` по `playlistId`, обчислюємо `position = (max._max.position ?? -1) + 1`, створюємо `PlaylistTrack` і оновлюємо `playlist.updatedAt`.
+     5. На випадок додаткової колізії унікальності `P2002` по `(playlistId, trackId)` (подвійний клік на межі транзакцій) — перехоплюємо та повертаємо існуючий `PlaylistTrack` (або повторюємо операцію при конфлікті серіалізації).
 2. **Створення плейлиста з опціональним `trackId`:**
    - Якщо передано `trackId`, спочатку валідуємо трек через `catalogService.getTrack(trackId)`.
-   - У `prisma.$transaction` створюємо `Playlist` і (якщо є `trackId`) додаємо перший `PlaylistTrack` з `position = 0`.
-3. **Видалення треку та компактність позицій:**
+   - У `prisma.$transaction` створюємо `Playlist` і (якщо є `trackId`) виконуємо upsert каталожних сутностей та додаємо перший `PlaylistTrack` з `position = 0`.
+3. **Видалення треку та компактність позицій (`removeTrack`):**
+   - У `prisma.$transaction` беремо `SELECT id FROM playlists WHERE id = ${playlistId}::uuid FOR UPDATE`, перевіряємо ownership (`404`/`403`).
    - Видаляємо `PlaylistTrack` за `(playlistId, track.id)` (знайшовши `track` за `(DEEZER, trackId)`).
-   - Якщо трек існував у плейлисті, в транзакції оновлюємо позиції решти треків `0..N-1` (або впорядковуємо за `position: 'asc'`).
-4. **Безпека та права доступу:**
-   - `GET /api/playlists/:id`: дозволено власнику (`playlist.userId === userId`) або якщо `playlist.isPublic === true`; інакше `ForbiddenException` (`403`). Якщо не знайдено — `NotFoundException` (`404`).
-   - `PATCH`, `DELETE`, `POST .../tracks`, `DELETE .../tracks/:trackId`, `PATCH .../reorder`: дозволено **тільки власнику** (`playlist.userId === userId`), інакше `ForbiddenException` (`403`).
-5. **Обкладинка плейлиста (`cover`):**
+   - Якщо трек був видалений, у тій самій транзакції перезаписуємо позиції решти треків `0..N-1` за поточним зростанням `position`.
+4. **Зміна порядку треків (`reorderTracks`):**
+   - У `prisma.$transaction` беремо `FOR UPDATE` на рядок плейлиста та перевіряємо ownership (`404`/`403`).
+   - Завантажуємо всі поточні `PlaylistTrack` цього плейлиста з `track.providerId`.
+   - **Обов'язкова валідація `trackIds`:**
+     - `new Set(trackIds).size === trackIds.length` (немає дублікатів — інакше `BadRequestException`).
+     - `trackIds.length === existingTracks.length` та кожен `id` з `trackIds` присутній у множині поточних треків плейлиста (усі ID належать цьому плейлисту і запит містить повний набір треків без пропусків чи зайвих ID — інакше `BadRequestException`).
+   - У тій самій транзакції оновлюємо `position = index` (`0..N-1`) для кожного треку та `playlist.updatedAt`.
+5. **Безпека, приватність та права доступу:**
+   - `GET /api/playlists/:id` (захищено `JwtAuthGuard`):
+     - **Власник (`playlist.userId === userId`):** отримує `200 OK` з `isOwner: true` як для приватного (`isPublic: false`), так і для публічного (`isPublic: true`) плейлиста.
+     - **Авторизований сторонній користувач (`playlist.userId !== userId`):** якщо `isPublic === true` → `200 OK` з `isOwner: false` (доступні перегляд та відтворення, але без мутацій); якщо `isPublic === false` → `403 Forbidden`.
+     - **Неіснуючий ID:** `404 Not Found`.
+     - **Неавторизований користувач:** `401 Unauthorized` (на фронтенді auth-guard перенаправляє на `/login?redirect=/app/playlist/:id`).
+   - `PATCH`, `DELETE`, `POST .../tracks`, `DELETE .../tracks/:trackId`, `PATCH .../reorder`: дозволено **тільки власнику** (`playlist.userId === userId`), інакше `403 Forbidden`.
+6. **Обкладинка плейлиста (`cover`):**
    - Якщо `playlist.coverUrl` заданий, формуємо `ImageSet` з нього; інакше беремо `cover` першого треку плейлиста (за `position: 0`) або `null` (на фронті показується стилізований плейсхолдер).
-6. **Кешування в Redis:**
+7. **Кешування в Redis:**
    - Дані плейлистів є локальними легкими SQL-запитами в PostgreSQL (без звернень до Deezer API), при цьому вони часто мутуються (додавання/видалення треків). Згідно з `ONBOARDING.md` 5.4, Redis не є джерелом істини. Для `GET /api/playlists/:id` можна кешувати деталі під ключем `playlists:detail:${id}` (TTL 300 с) з негайною інвалідацією `cache.del(...)` при будь-якому `update`, `remove`, `addTrack`, `removeTrack`, `reorderTracks` — або читати напряму з PostgreSQL без ризику розсинхрону кешу. Рекомендований варіант для v1: пряме читання з PostgreSQL (простіше, менше коду інвалідації, нульовий ризик stale стану в модалці додавання треків).
 
 ### 4.3. Оновлення `PlayerModule` (`apps/api/src/modules/player/`)
@@ -454,23 +467,26 @@ apps/api/src/modules/playlists/
 1. **`PlayTrackDto` (`apps/api/src/modules/player/dto/play-track.dto.ts`):**
    - Оновити `@ApiProperty({ enum: ['search', 'artist', 'album', 'playlist', 'collection', 'favorites'] })` та `@IsIn(['search', 'artist', 'album', 'playlist', 'collection', 'favorites'])`.
 2. **`PlayerQueueService` (`apps/api/src/modules/player/player-queue.service.ts`):**
-   - Додати обробку `context?.type === 'playlist' && context.id && userId`:
-     - Завантажити плейлист з `tracks` (`orderBy: { position: 'asc' }`, включаючи `track: { include: { artist: true, album: true } }`), перевірити `playlist.userId === userId || playlist.isPublic`.
-     - Перетворити у `TrackSummary[]`.
-     - Знайти індекс `currentTrack.providerId`: додати у `candidates` усі треки після нього (`slice(trackIdx + 1)`).
-   - Додати обробку `context?.type === 'favorites' && userId`:
-     - Завантажити `prisma.favoriteTrack.findMany({ where: { userId, provider: 'DEEZER' }, orderBy: { createdAt: 'desc' }, take: 100 })`.
-     - Мапити у `TrackSummary[]`, знайти `currentTrack.providerId` і взяти `slice(trackIdx + 1)`.
+   - **Контекст `'playlist'` (`context?.type === 'playlist' && context.id && userId`):**
+     - Завантажуємо плейлист з `tracks` (`orderBy: { position: 'asc' }`, включаючи `track: { include: { artist: true, album: true } }`), перевіряємо `playlist.userId === userId || playlist.isPublic`.
+     - Перетворюємо у `TrackSummary[]`, знаходимо індекс `currentTrack.providerId` і додаємо в `candidates` усі треки після нього (`slice(trackIdx + 1)`).
+     - **Поведінка після останнього треку (v1):** для `context.type === 'playlist'` **не підмішуємо** сторонні fallback-треки (ні топ-треки артиста, ні чарти Deezer). Після останнього треку плейлиста черга завершується (`queue` порожня).
+   - **Контекст `'favorites'` (`context?.type === 'favorites' && userId`):**
+     - Єдина узгоджена логіка з `LibraryService.getFavorites` (`orderBy: [{ createdAt: 'desc' }, { id: 'desc' }]`):
+       - Замість жорсткого `take: 100` використовуємо **cursor-вибірку** відносно поточного запису `FavoriteTrack`: знаходимо `currentFav` за `(userId, DEEZER, currentTrack.providerId)` та завантажуємо наступні треки з `(createdAt < currentFav.createdAt) OR (createdAt = currentFav.createdAt AND id < currentFav.id)` з `take: 50` (розмір порції збігається з розміром сторінки в UI).
+       - Завдяки cursor-вибірці та поповненню черги у `PlayerService.next()` користувач може запустити будь-який трек (навіть за межами першої сотні лайків), і вся бібліотека обраного відтвориться без розривів та в точному порядку списку.
    - **Критичне виправлення фільтрації прев'ю у `PlayerQueueService`:**
      - У поточній реалізації рядок `if (track.previewUrl && !seen.has(track.providerId))` відкидає всі треки, в яких `previewUrl === null`.
-     - Оскільки `PlaylistTrack` (таблиця `tracks`) та `FavoriteTrack` **не зберігають** тимчасові підписані URL Deezer (`previewUrl: null`), старий фільтр відкидав би всю чергу плейлиста!
-     - Вирішення: для `const allowLazyPreview = context?.type === 'playlist' || context?.type === 'favorites'` дозволяти треки в черзі незалежно від наявності `track.previewUrl` (`(allowLazyPreview || track.previewUrl) && !seen.has(track.providerId)`), тому що `PlayerService.next()` і `PlayerService.previous()` перед поверненням треку на клієнт **завжди** викликають `this.withFreshPreview(queued)` (через `catalogService.getFreshTrack`).
-   - Також для строго впорядкованого плейлиста (`context.type === 'playlist'`): якщо в плейлисті всього 3–4 треки, не варто підмішувати в чергу сторонні треки fallback-у (або підмішувати лише після закінчення всіх треків плейлиста — поточний код додає `candidates` після треків контексту, тому треки плейлиста завжди йдуть першими по порядку!).
+     - Оскільки `PlaylistTrack` (таблиця `tracks`) та `FavoriteTrack` **не зберігають** тимчасові підписані URL Deezer (`previewUrl: null`), старий фільтр відкидав би всю чергу плейлиста/обраного!
+     - Вирішення: для `const allowLazyPreview = context?.type === 'playlist' || context?.type === 'favorites'` дозволяємо треки в черзі незалежно від наявності `track.previewUrl` (`(allowLazyPreview || track.previewUrl) && !seen.has(track.providerId)`), тому що `PlayerService.next()` і `PlayerService.previous()` перед поверненням треку на клієнт **завжди** викликають `this.withFreshPreview(queued)` (через `catalogService.getFreshTrack`).
 3. **`PlayerService` (`apps/api/src/modules/player/player.service.ts`):**
    - Додати `'favorites'` в `ORDERED_CONTEXTS`:
      `const ORDERED_CONTEXTS = new Set<PlayerContext['type']>(['collection', 'album', 'playlist', 'favorites'])`.
    - У методі `play(userId, trackId, context)`:
-     - Розширити заповнення `history` попередніми треками (як це вже зроблено для `'collection'` у рядках 69–90): якщо `context?.type === 'playlist'` або `'favorites'`, додати треки, що йдуть перед обраним треком, у `history` (без фільтра `.filter((t) => !!t.previewUrl)`, щоб кнопка «Previous» працювала по всьому плейлисту!).
+     - Розширити заповнення `history` попередніми треками (як це вже зроблено для `'collection'`): якщо `context?.type === 'playlist'` або `'favorites'`, додати треки, що йдуть перед обраним треком, у `history` (без фільтра `.filter((t) => !!t.previewUrl)`, щоб кнопка «Previous» працювала по всьому плейлисту/обраному).
+   - У методі `next(userId)`:
+     - Якщо `state.context?.type === 'playlist'`, **не викликати** поповнення черги сторонніми кандидатами при `state.queue.length <= 2` (уся черга плейлиста вже завантажена в `play()` у строгому порядку). Коли `state.queue.shift()` повертає `undefined` після останнього треку, `currentTrack = null`, `isPlaying = false`, `progressMs = 0` — відтворення плейлиста завершується чисто.
+     - Для `state.context?.type === 'favorites'` поповнення черги при `state.queue.length <= 2` підвантажує наступну порцію обраного через cursor після останнього треку в `state.queue` (або `current`).
 
 ### 4.4. План тестування бекенду
 
@@ -478,16 +494,18 @@ apps/api/src/modules/playlists/
   - `apps/api/src/modules/playlists/playlists.service.spec.ts`:
     - Створення плейлиста (з `trackId` і без), перевірка тримінгу назви.
     - Заборона доступу (`ForbiddenException`) чужому користувачу на приватний плейлист та на будь-які мутації.
-    - Upsert `Artist` / `Album` / `Track` у транзакції та інкремент `position`.
-    - Ідемпотентне додавання того самого треку.
+    - Upsert `Artist` / `Album` / `Track` у транзакції, блокування `FOR UPDATE` та коректне інкрементування `position`.
+    - Ідемпотентне додавання того самого треку та обробка `P2002`.
+    - Валідація `reorderTracks`: дублікати, неповний список або чужі `trackIds` повертають `BadRequestException`.
     - Видалення треку з перерахунком позицій.
   - `apps/api/src/modules/library/library.service.spec.ts`:
-    - Збереження `artistProviderId`, `albumProviderId`, `cover` та мапінг у `FavoriteTrackSummary`.
+    - Збереження `artistProviderId`, `albumProviderId`, `cover` та мапінг у канонічний `FavoriteTrackSummary`.
+    - Ізоляція помилок при збагаченні старих записів: недоступність Deezer для одного треку не ламає `getFavorites`, успішне збагачення зберігається в БД.
   - `apps/api/src/modules/player/player.service.spec.ts`:
-    - Черга з контекстом `{ type: 'playlist', id }` відтворює треки строго по порядку `position`, навіть якщо `previewUrl` у БД дорівнює `null`.
-    - Черга з контекстом `{ type: 'favorites' }` відтворює обрані треки по порядку.
+    - Черга з контекстом `{ type: 'playlist', id }` відтворює треки строго по порядку `position` навіть при `previewUrl === null`, без підмішування fallback-треків, і завершує відтворення після останнього треку.
+    - Черга з контекстом `{ type: 'favorites' }` використовує cursor-вибірку `createdAt DESC, id DESC` і коректно дозавантажує наступні треки за межами першої сторінки.
 - **E2E-тести (`apps/api/test/`):**
-  - `playlists.e2e-spec.ts`: повний цикл `POST /api/playlists` → `POST /api/playlists/:id/tracks` → `GET /api/playlists/:id` → `PATCH` → `DELETE .../tracks/:trackId` → `DELETE /api/playlists/:id` + перевірка 401/403/404.
+  - `playlists.e2e-spec.ts`: повний цикл `POST /api/playlists` → конкурентне `POST /api/playlists/:id/tracks` → `GET /api/playlists/:id` → `PATCH` → `PATCH .../reorder` → `DELETE .../tracks/:trackId` → `DELETE /api/playlists/:id` + перевірка `400`/`401`/`403`/`404`.
 
 ---
 
@@ -584,7 +602,7 @@ playlists: {
 
 #### 2) Синхронізація Обраного (`features/library` + `player.store.ts`)
 
-- **`useFavoritesQuery(limit, offset)`**: завантажує `api.library.getFavorites({ limit, offset })`.
+- **`useFavoritesQuery` / `useInfiniteFavoritesQuery(limit = 50)`**: завантажує `api.library.getFavorites({ limit: 50, offset })` із кнопкою «Load more» (`hasNext`) на `LibraryPage.vue`, щоб користувач бачив і міг відтворити всі лайкнуті треки порціями по `50` (узгоджено з cursor-вибіркою у `PlayerQueueService`).
 - **`useFavoriteStatusQuery(trackIds)`**: приймає реактивний масив `providerId` видимого списку (дедуплікований і непорожній) та запитує `api.library.getFavoriteStatus(ids)`.
 - **`useToggleFavoriteMutation()`**:
   - Приймає `{ trackId: string, isCurrentlyLiked: boolean }`.
@@ -674,19 +692,23 @@ playlists: {
 - **Зміни в `MusicPlayer.vue`:**
   - Контейнер `.player-track` отримує `role="button"`, `tabindex="0"`, `cursor: pointer`, `@click="playerStore.openExpanded()"` + окрема кнопка-іконка `IconChevronUp` (`aria-label="Expand player"`) поруч з `.player-heart` або праворуч у `.player-actions`.
   - Усі внутрішні інтерактивні кнопки/слайдери (`.player-heart`, `.control-buttons button`, `.progress-line`, `.volume-btn`, `.volume-line`) мають `@click.stop`, щоб не провокувати випадкове розгортання при кліку по Play/Pause або сердечку.
-  - На мобільному екрані (`max-width: 640px`) тап по `.player-track` відкриває розгорнутий плеєр з повними контролами (seekbar, next/prev, гучність, дії).
+  - На мобільному екрані (`max-width: 640px`) тап по `.player-track` відкриває розгорнутий плеєр з повними контролами (seekbar, next/prev, дії).
   - Усередині `MusicPlayer.vue` (або в `AppLayout.vue`) рендериться `<ExpandedPlayer v-if="playerStore.isExpanded" />` (з `<Teleport to="body">` і `<Transition name="expanded-player">`).
-- **Макет та логіка `ExpandedPlayer.vue`:**
-  - Фіксований оверлей `position: fixed; inset: 0; z-index: 50; background: var(--sonora-bg);` з м'яким розмитим фоном із кольорів обкладинки (`backdrop-filter: blur(48px)` + затемнення `rgba(11, 11, 15, 0.86)`).
-  - Верхня панель: кнопка згортання (`IconChevronDown`, `aria-label="Collapse player"`), контекст відтворення (наприклад, `Playing from Playlist` / `Playing from Search`). Закриття також працює по клавіші `Escape` (`onKeyStroke` з `@vueuse/core`).
-  - Центральна частина:
-    - **Велике фото пісні:** `cover.xl || cover.large || cover.medium` (`width: min(360px, 78vw); aspect-ratio: 1; border-radius: 16px; box-shadow: 0 24px 64px rgba(0,0,0,0.6)`). Fallback `.artwork` при відсутності фото.
-    - Назва треку (`clamp(22px, 3vw, 32px)`), ім'я автора та назва альбому.
-  - Блок керування плеєром:
+- **Макет, доступність та мобільна адаптація `ExpandedPlayer.vue`:**
+  - **Оверлей і скрол-лок:** фіксований оверлей `position: fixed; inset: 0; height: 100dvh; z-index: 50; overflow-y: auto; background: var(--sonora-bg);` з м'яким розмитим фоном із кольорів обкладинки (`backdrop-filter: blur(48px)` + затемнення `rgba(11, 11, 15, 0.86)`) та безпечними відступами `padding-top: max(16px, env(safe-area-inset-top)); padding-bottom: max(20px, env(safe-area-inset-bottom));`. Під час відкриття блокується прокручування фону через `useScrollLock(document.body)` з `@vueuse/core` (автоматично знімається при закритті та `onUnmounted`).
+  - **Доступність (a11y) і `Escape`:**
+    - Кореневий контейнер має `role="dialog"`, `aria-modal="true"`, `aria-label="Expanded audio player"`.
+    - При відкритті фокус переноситься на кнопку згортання, а при закритті повертається на кнопку розгортання в `MusicPlayer.vue`.
+    - Усі кнопки керування мають `type="button"`, `aria-label`, видимий `:focus-visible` контур і мінімальну touch-зону `44x44px` на мобільних пристроях (для progress bar — розширена прозора hit-area через `padding-block: 10px`).
+    - Клавіша `Escape` (`onKeyStroke('Escape', ...)` з `@vueuse/core`) закриває `ExpandedPlayer` **лише якщо поверх нього не відкрито `AddToPlaylistDialog`** (`!playlistModalStore.addTrackTarget`), щоб `Escape` спершу закривав верхнє модальне вікно.
+  - **Центральна частина і адаптація під малі екрани (`≤ 640px` та невисокі екрани):**
+    - **Велике фото пісні:** `cover.xl || cover.large || cover.medium` з динамічним масштабуванням `width: min(360px, 72vw, 36dvh); aspect-ratio: 1; border-radius: 16px; box-shadow: 0 24px 64px rgba(0,0,0,0.6)` (гарантовано вміщується разом із контролами навіть на 360×640 чи 375×667 екранах). Fallback `.artwork` при відсутності фото.
+    - Назва треку (`clamp(20px, 3vw, 32px)`), ім'я автора та назва альбому з `text-overflow: ellipsis` / безпечним переносом.
+  - **Блок керування плеєром:**
     - Інтерактивний seekbar (поточний час зліва `0:12`, загальна тривалість справа `0:30`).
-    - Кнопки `Previous`, велика акцентна `Play / Pause`, `Next`.
-    - Слайдер гучності / кнопка Mute (десктоп).
-  - **Панель 5 дій:**
+    - Кнопки `Previous`, велика акцентна `Play / Pause`, `Next` (достатні розміри для тапа).
+    - Слайдер гучності / кнопка Mute (на мобільних `max-width: 640px` слайдер приховується, залишаючи або компактний Mute, або апаратне керування гучністю).
+  - **Панель 5 дій** (на десктопі в один ряд, на вузьких мобільних ≤ 480px — адаптивна сітка без горизонтального скролу та обрізання):
     1. **Обране (`playerStore.toggleLike()`):** іконка `IconHeart` (зафарбована `--sonora-accent`, якщо `playerStore.isLiked`), підпис `Favorite` / `Favorited`.
     2. **Додати до плейлиста:** іконка `IconPlaylistAdd`, відкриває `playlistModalStore.openAddToPlaylist(playerStore.currentTrack)`.
     3. **Перейти до автора:** іконка `IconUser`, викликає `playerStore.closeExpanded()` і `router.push({ name: ROUTE_NAMES.artist, params: { id: track.artist.providerId } })` (disabled якщо немає ID).
@@ -700,8 +722,8 @@ playlists: {
 
 - **`LibraryPage.vue` (`apps/web/src/pages/app/library/ui/LibraryPage.vue`):**
   - **Вкладка / маршрут `ROUTE_NAMES.library` («Обране»):**
-    - Використовує `useFavoritesQuery(50, 0)`.
-    - Показує заголовок, лічильник треків і кнопку `Play` (запускає перший трек з `{ type: 'favorites' }`).
+    - Використовує `useInfiniteFavoritesQuery(50)` (по `50` треків на сторінку + кнопка «Load more», коли `hasNext === true`).
+    - Показує заголовок, загальний лічильник `pagination.total` і кнопку `Play` (запускає перший трек з `{ type: 'favorites' }`).
     - Рендерить `TrackRow` для кожного треку (індекс 0..N, передаючи `#actions` з `<TrackMenu :track="track" :is-liked="true" />`).
     - Стани: loading (спінер/скелетон), error (повідомлення + «Try again»), empty (існуючий `.empty-state` з орбітою та посиланням на пошук).
   - **Вкладка / маршрут `ROUTE_NAMES.playlists` («Плейлисти»):**
@@ -711,10 +733,15 @@ playlists: {
     - Порожній стан з CTA кнопкою «Create playlist».
 - **`PlaylistPage.vue` (`apps/web/src/pages/app/playlist/ui/PlaylistPage.vue`):**
   - Отримує `id` з `route.params.id` та викликає `usePlaylistQuery(id)`.
-  - **Hero-секція:** обкладинка плейлиста (`220x220`, або стильна мозаїка/плейсхолдер), eyebrow `PLAYLIST`, назва (`h1`), опис, кількість треків і загальна тривалість.
+  - **Hero-секція:** обкладинка плейлиста (`220x220`, або стильна мозаїка/плейсхолдер), eyebrow `PLAYLIST`, бейдж `Private` / `Public`, назва (`h1`), опис, кількість треків і загальна тривалість.
   - **Дії в шапці:**
     - Кнопка `Play` (відтворює перший трек з `{ type: 'playlist', id: playlist.id }`, якщо в плейлисті є треки; якщо зараз грає саме цей плейлист — `togglePlay()`).
-    - Кнопка `Share` (копіює посилання `${origin}/app/playlist/${playlist.id}`).
+    - **Кнопка `Share` та поведінка приватності:**
+      - Формує URL `${window.location.origin}/app/playlist/${playlist.id}` (та використовує `navigator.share` або `navigator.clipboard.writeText`).
+      - **Якщо плейлист публічний (`playlist.isPublic === true`):** копіює посилання та показує підтвердження «Link copied!». Відкрити посилання може будь-який авторизований користувач (у режимі read-only + відтворення).
+      - **Якщо плейлист приватний (`playlist.isPublic === false`):** доступний лише власнику (`isOwner: true`). При натисканні `Share` показується зрозуміле повідомлення/підказка: посилання скопійоване, але відкрити його зможете лише ви, поки плейлист приватний (з кнопкою/посиланням відкрити `Edit`, щоб зробити його публічним).
+      - **Якщо сторонній авторизований користувач переходить за посиланням приватного плейлиста:** бекенд повертає `403`, а сторінка показує екран «This playlist is private» з кнопкою повернення до бібліотеки.
+      - **Якщо переходить неавторизований користувач:** auth-guard перенаправляє на `/login?redirect=/app/playlist/:id`, а після входу повертає на сторінку плейлиста.
     - Для власника (`playlist.isOwner`): кнопки `Edit` (відкриває `CreatePlaylistDialog` у режимі редагування) та `Delete` (із підтвердженням та редіректом на `ROUTE_NAMES.playlists`).
   - **Список треків:**
     - `TrackRow` з `:index="index"`, `@play="onPlayTrack(track)"` (передає `{ type: 'playlist', id: playlist.id }`).
@@ -736,7 +763,7 @@ playlists: {
   - `player.store.spec.ts`: перевірити `openExpanded`, `closeExpanded`, збереження стану відтворення при зміні `isExpanded`, інвалідацію кешу при `toggleLike`.
   - `TrackMenu.spec.ts`: перевірити відображення пунктів меню (toggle «Add/Remove favorites», «Add to playlist», навігація на автора/альбом, опційний «Remove from playlist»).
   - `AddToPlaylistDialog.spec.ts`: перевірити список плейлистів, індикатор вже доданого треку, сценарій «Create new playlist» -> `create({ ..., trackId })`.
-  - `ExpandedPlayer.spec.ts`: перевірити рендер великої обкладинки, кліки по діях, кнопку Share (clipboard fallback).
+  - `ExpandedPlayer.spec.ts`: перевірити рендер великої обкладинки, кліки по діях, кнопку Share (clipboard fallback), блокування скролу фону (`useScrollLock`), поведінку `Escape` за відкритого/закритого `AddToPlaylistDialog` та атрибути доступності (`role="dialog"`, `aria-modal="true"`).
 - **Playwright E2E (`apps/web/e2e/`):**
   - Сценарій: лайк треку через меню треку → перехід на `/app/library` (відображення треку) → анлайк → зникнення зі списку.
   - Сценарій: меню треку → «Додати до плейлиста» → «Створити новий плейлист» → перехід на `/app/library/playlists` → відкриття `/app/playlist/:id` → запуск треку.
@@ -754,34 +781,34 @@ playlists: {
 
 ### Крок 2. Спільні типи та API-клієнт (`packages/*`)
 
-- [ ] Оновити `packages/shared-types/src/library.ts` та `src/player.ts`.
+- [ ] Оновити `packages/shared-types/src/library.ts` (канонічний `FavoriteTrackSummary extends TrackSummary` без дублюючих полів) та `src/player.ts`.
 - [ ] Додати `packages/shared-types/src/playlists.ts` та реекспортувати в `src/index.ts`.
 - [ ] Додати namespace `playlists` у `packages/api-client/src/client.ts`.
 - [ ] Зібрати пакети: `pnpm --filter ./packages/* build`.
 
 ### Крок 3. Бекенд (`apps/api`)
 
-- [ ] Оновити `LibraryService` (`addFavoriteTrack`, `getFavorites` з новими полями та fallback-збагаченням).
-- [ ] Створити `PlaylistsModule` (`playlists.module.ts`, `playlists.controller.ts`, `playlists.service.ts`, DTOs) і підключити в `AppModule`.
-- [ ] Оновити `PlayTrackDto`, `PlayerService` та `PlayerQueueService` для впорядкованого відтворення `'playlist'` та `'favorites'` (враховуючи `previewUrl: null` у БД).
-- [ ] Написати unit-тести (`playlists.service.spec.ts`, оновити `player.service.spec.ts`) та e2e-тести (`playlists.e2e-spec.ts`).
+- [ ] Оновити `LibraryService` (`addFavoriteTrack`, `getFavorites` зі стабільним сортуванням, ізоляцією помилок Deezer та збереженням збагачених метаданих).
+- [ ] Створити `PlaylistsModule` (`playlists.module.ts`, `playlists.controller.ts`, `playlists.service.ts`, DTOs) з `FOR UPDATE` блокуванням при додаванні/видаленні та повною валідацією `reorderTracks` і підключити в `AppModule`.
+- [ ] Оновити `PlayTrackDto`, `PlayerService` та `PlayerQueueService` для впорядкованого відтворення `'playlist'` (без сторонніх fallback-треків після останнього) та `'favorites'` (cursor-вибірка по 50 із урахуванням `previewUrl: null`).
+- [ ] Написати unit-тести (`playlists.service.spec.ts`, `library.service.spec.ts`, оновити `player.service.spec.ts`) та e2e-тести (`playlists.e2e-spec.ts`).
 
 ### Крок 4. Фронтенд — Features та Entities (`apps/web`)
 
 - [ ] Додати гілки `library` та `playlists` у `apps/web/src/shared/api/query-keys.ts`.
 - [ ] Оновити `TrackRow.vue` (слот `#actions`, responsive-сітка).
 - [ ] Створити `entities/playlist/ui/PlaylistCard.vue`.
-- [ ] Створити `features/library` (`useFavoritesQuery`, `useFavoriteStatusQuery`, `useToggleFavoriteMutation`).
+- [ ] Створити `features/library` (`useFavoritesQuery` / `useInfiniteFavoritesQuery`, `useFavoriteStatusQuery`, `useToggleFavoriteMutation`).
 - [ ] Створити `features/playlists` (`use-playlists.query.ts`, `playlist-modal.store.ts`, `AddToPlaylistDialog.vue`, `CreatePlaylistDialog.vue`).
 - [ ] Оновити `usePlayerStore` (`isExpanded`, `openExpanded`, `closeExpanded`, `setLiked`, інвалідація запитів при `toggleLike`).
 
 ### Крок 5. Фронтенд — Widgets та Pages (`apps/web`)
 
 - [ ] Створити `widgets/track-menu/ui/TrackMenu.vue`.
-- [ ] Створити `widgets/music-player/ui/ExpandedPlayer.vue` та оновити `MusicPlayer.vue` (розгортання без переривання музики).
+- [ ] Створити `widgets/music-player/ui/ExpandedPlayer.vue` (зі scroll-lock, `role="dialog"`, пріоритетом `Escape` над модалками та адаптацією під малі екрани) і оновити `MusicPlayer.vue`.
 - [ ] Підключити `AddToPlaylistDialog` і `CreatePlaylistDialog` в `AppLayout.vue`.
-- [ ] Оновити `LibraryPage.vue` (реальний список «Обране» та сітка «Плейлисти»).
-- [ ] Реалізувати `PlaylistPage.vue` (герой, Play у порядку треків, Edit/Delete/Share, треклист із видаленням треків).
+- [ ] Оновити `LibraryPage.vue` (реальний список «Обране» з «Load more» по 50 та сітка «Плейлисти»).
+- [ ] Реалізувати `PlaylistPage.vue` (герой, Play у порядку треків, Edit/Delete/Share з урахуванням приватності, треклист із видаленням треків).
 - [ ] Інтегрувати `TrackMenu` та `useFavoriteStatusQuery` у `SearchResults.vue`, `RecommendationSection.vue`, `ArtistPage.vue`, `AlbumPage.vue`.
 
 ### Крок 6. Тестування та перевірка
