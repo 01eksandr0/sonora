@@ -46,7 +46,7 @@ export class CatalogController {
   @ApiParam({ name: 'id', description: 'Deezer artist ID' })
   @ApiQuery({ name: 'limit', required: false, type: Number })
   @ApiQuery({ name: 'offset', required: false, type: Number })
-  async getArtistAlbums(@Param('id') id: string, @Query() query: PaginationQueryDto) {
+  getArtistAlbums(@Param('id') id: string, @Query() query: PaginationQueryDto) {
     return this.catalogService.getArtistAlbums(id, query.limit, query.offset)
   }
 
