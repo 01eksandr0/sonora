@@ -1,14 +1,39 @@
-import { Injectable, NotFoundException } from '@nestjs/common'
+import { Injectable, Logger, NotFoundException } from '@nestjs/common'
 import type {
   FavoriteStatusResponse,
   FavoriteTrackSummary,
+  ImageSet,
   Paginated,
 } from '@music-app/shared-types'
 import { PrismaService } from '../../infrastructure/database/prisma.service.js'
 import { CatalogService } from '../catalog/catalog.service.js'
 
+function toImageSet(value: unknown, fallbackUrl?: string | null): ImageSet {
+  const cover =
+    typeof value === 'object' && value !== null && !Array.isArray(value)
+      ? (value as Record<string, unknown>)
+      : {}
+
+  const small = typeof cover.small === 'string' ? cover.small : (fallbackUrl ?? null)
+  const medium = typeof cover.medium === 'string' ? cover.medium : (fallbackUrl ?? null)
+  const large = typeof cover.large === 'string' ? cover.large : (fallbackUrl ?? null)
+  const xl = typeof cover.xl === 'string' ? cover.xl : (fallbackUrl ?? null)
+
+  return { small, medium, large, xl }
+}
+
+function hasCoverImages(value: unknown): boolean {
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) {
+    return false
+  }
+  const cover = value as Record<string, unknown>
+  return Boolean(cover.small || cover.medium || cover.large || cover.xl)
+}
+
 @Injectable()
 export class LibraryService {
+  private readonly logger = new Logger(LibraryService.name)
+
   constructor(
     private readonly prisma: PrismaService,
     private readonly catalogService: CatalogService,
@@ -18,6 +43,21 @@ export class LibraryService {
     const track = await this.catalogService.getTrack(trackId)
     if (!track) {
       throw new NotFoundException(`Track ${trackId} not found`)
+    }
+
+    const metadata = {
+      title: track.title,
+      titleVersion: track.titleVersion,
+      artistProviderId: track.artist.providerId,
+      albumProviderId: track.album.providerId,
+      artistName: track.artist.name,
+      albumTitle: track.album.title,
+      coverUrl: track.album.cover.small || null,
+      cover: { ...track.album.cover },
+      duration: track.duration,
+      explicit: track.explicit,
+      // Signed Deezer preview URLs expire in ~15 min; playback fetches a fresh one via the player.
+      previewUrl: null,
     }
 
     await this.prisma.favoriteTrack.upsert({
@@ -32,15 +72,9 @@ export class LibraryService {
         userId,
         provider: 'DEEZER',
         providerId: trackId,
-        title: track.title,
-        artistName: track.artist.name,
-        albumTitle: track.album.title,
-        coverUrl: track.album.cover.small || null,
-        duration: track.duration,
-        // Signed Deezer preview URLs expire in ~15 min; playback fetches a fresh one via the player.
-        previewUrl: null,
+        ...metadata,
       },
-      update: {},
+      update: metadata,
     })
 
     return true
@@ -88,7 +122,7 @@ export class LibraryService {
     const [items, total] = await Promise.all([
       this.prisma.favoriteTrack.findMany({
         where: { userId, provider: 'DEEZER' },
-        orderBy: { createdAt: 'desc' },
+        orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
         take: limit,
         skip: offset,
       }),
@@ -97,17 +131,74 @@ export class LibraryService {
       }),
     ])
 
+    // Lazy backfill for older rows missing artist/album provider IDs or full cover images.
+    const needsBackfill = items.filter(
+      (item) => !item.artistProviderId || !item.albumProviderId || !hasCoverImages(item.cover),
+    )
+
+    for (let i = 0; i < needsBackfill.length; i += 5) {
+      const batch = needsBackfill.slice(i, i + 5)
+      await Promise.allSettled(
+        batch.map(async (item) => {
+          try {
+            const track = await this.catalogService.getTrack(item.providerId)
+            if (!track) return
+
+            item.titleVersion = track.titleVersion
+            item.explicit = track.explicit
+            item.artistProviderId = track.artist.providerId
+            item.albumProviderId = track.album.providerId
+            item.cover = { ...track.album.cover }
+            item.coverUrl = track.album.cover.small || item.coverUrl
+
+            await this.prisma.favoriteTrack
+              .update({
+                where: { id: item.id },
+                data: {
+                  titleVersion: track.titleVersion,
+                  explicit: track.explicit,
+                  artistProviderId: track.artist.providerId,
+                  albumProviderId: track.album.providerId,
+                  cover: { ...track.album.cover },
+                  coverUrl: track.album.cover.small || null,
+                },
+              })
+              .catch((err) => {
+                this.logger.warn(
+                  `Failed to persist favorite backfill for ${item.providerId}: ${(err as Error).message}`,
+                )
+              })
+          } catch (err) {
+            this.logger.warn(
+              `Failed to backfill favorite ${item.providerId}: ${(err as Error).message}`,
+            )
+          }
+        }),
+      )
+    }
+
     return {
       items: items.map((item) => ({
         id: item.id,
         provider: 'deezer',
         providerId: item.providerId,
         title: item.title,
-        artistName: item.artistName,
-        albumTitle: item.albumTitle,
-        coverUrl: item.coverUrl,
-        duration: item.duration,
+        titleVersion: item.titleVersion,
+        artist: {
+          provider: 'deezer',
+          providerId: item.artistProviderId ?? '',
+          name: item.artistName,
+        },
+        album: {
+          provider: 'deezer',
+          providerId: item.albumProviderId ?? '',
+          title: item.albumTitle ?? '',
+          cover: toImageSet(item.cover, item.coverUrl),
+        },
         createdAt: item.createdAt.toISOString(),
+        duration: item.duration,
+        previewUrl: null,
+        explicit: item.explicit,
       })),
       pagination: {
         total,

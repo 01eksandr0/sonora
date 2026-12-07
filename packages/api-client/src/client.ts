@@ -1,4 +1,10 @@
 import type {
+  AddPlaylistTrackRequest,
+  CreatePlaylistRequest,
+  PlaylistDetails,
+  PlaylistSummary,
+  ReorderPlaylistTracksRequest,
+  UpdatePlaylistRequest,
   AuthResponse,
   CompleteOnboardingRequest,
   LoginRequest,
@@ -83,6 +89,26 @@ export function createApiClient(options: HttpClientOptions) {
           throw error
         }
       },
+    },
+    playlists: {
+      getAll: (params?: { limit?: number; offset?: number; trackId?: string }) =>
+        http.get<Paginated<PlaylistSummary>>('/playlists', { query: params }),
+      getById: (id: string) => http.get<PlaylistDetails>(`/playlists/${encodeURIComponent(id)}`),
+      create: (body: CreatePlaylistRequest) => http.post<PlaylistDetails>('/playlists', { body }),
+      update: (id: string, body: UpdatePlaylistRequest) =>
+        http.patch<PlaylistDetails>(`/playlists/${encodeURIComponent(id)}`, { body }),
+      delete: (id: string) =>
+        http.delete<{ success: boolean }>(`/playlists/${encodeURIComponent(id)}`),
+      addTrack: (id: string, body: AddPlaylistTrackRequest) =>
+        http.post<PlaylistDetails>(`/playlists/${encodeURIComponent(id)}/tracks`, { body }),
+      removeTrack: (id: string, trackId: string) =>
+        http.delete<PlaylistDetails>(
+          `/playlists/${encodeURIComponent(id)}/tracks/${encodeURIComponent(trackId)}`,
+        ),
+      reorderTracks: (id: string, body: ReorderPlaylistTracksRequest) =>
+        http.patch<PlaylistDetails>(`/playlists/${encodeURIComponent(id)}/tracks/reorder`, {
+          body,
+        }),
     },
     player: {
       getState: () => http.get<PlayerState>('/player/state'),

@@ -1,7 +1,7 @@
 import type { TrackSummary } from './catalog.js'
 
 export interface PlayerContext {
-  type: 'search' | 'artist' | 'album' | 'playlist' | 'collection'
+  type: 'search' | 'artist' | 'album' | 'playlist' | 'collection' | 'favorites'
   id?: string
   query?: string
 }

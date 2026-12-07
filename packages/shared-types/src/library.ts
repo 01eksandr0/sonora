@@ -1,14 +1,9 @@
+import type { TrackSummary } from './catalog.js'
 import type { MusicProviderName } from './provider.js'
 
-export interface FavoriteTrackSummary {
+export interface FavoriteTrackSummary extends TrackSummary {
   id: string
   provider: MusicProviderName
-  providerId: string
-  title: string
-  artistName: string
-  albumTitle: string | null
-  coverUrl: string | null
-  duration: number
   createdAt: string
 }
 

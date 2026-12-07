@@ -37,10 +37,12 @@ function handleClick() {
 <template>
   <div
     class="track-row cursor-pointer"
-    :class="{ 'is-playing': isCurrent }"
+    :class="{ 'is-playing': isCurrent, 'has-actions': Boolean($slots.actions) }"
     role="button"
     tabindex="0"
     @click="handleClick"
+    @keydown.enter.prevent="handleClick"
+    @keydown.space.prevent="handleClick"
   >
     <span v-if="index !== undefined" class="track-number">
       <template v-if="isPlaying">
@@ -74,6 +76,10 @@ function handleClick() {
 
     <span class="album">{{ track.album.title }}</span>
     <span class="duration">{{ formatDuration(track.duration) }}</span>
+
+    <div v-if="$slots.actions" class="track-actions" @click.stop>
+      <slot name="actions" />
+    </div>
   </div>
 </template>
 
@@ -87,6 +93,15 @@ function handleClick() {
   grid-template-columns: 24px 44px minmax(0, 1fr) minmax(100px, 0.8fr) 45px;
   padding: 9px 4px;
   transition: background 0.15s ease;
+}
+
+.track-row.has-actions {
+  grid-template-columns: 24px 44px minmax(0, 1fr) minmax(100px, 0.8fr) 45px 32px;
+}
+
+.track-actions {
+  display: flex;
+  justify-content: flex-end;
 }
 
 .track-row:hover {
@@ -197,6 +212,10 @@ function handleClick() {
   .track-row {
     gap: 10px;
     grid-template-columns: 20px 40px minmax(0, 1fr) 40px;
+  }
+
+  .track-row.has-actions {
+    grid-template-columns: 20px 40px minmax(0, 1fr) 40px 32px;
   }
 
   .cover {

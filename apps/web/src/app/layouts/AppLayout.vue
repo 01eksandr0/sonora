@@ -6,6 +6,7 @@ import { AppSidebar } from '@/widgets/app-sidebar'
 import { MusicPlayer } from '@/widgets/music-player'
 import { ROUTE_NAMES } from '@/app/router/routes'
 import { usePlayerStore } from '@/features/player'
+import { AddToPlaylistDialog, CreatePlaylistDialog } from '@/features/playlists'
 
 const route = useRoute()
 const playerStore = usePlayerStore()
@@ -41,6 +42,8 @@ const showPlayer = computed(
       </div>
 
       <MusicPlayer v-if="showPlayer" />
+      <AddToPlaylistDialog />
+      <CreatePlaylistDialog />
     </template>
 
     <main v-else class="app-layout__onboarding">

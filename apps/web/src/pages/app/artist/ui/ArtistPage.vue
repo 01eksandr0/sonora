@@ -5,7 +5,9 @@ import type { TrackSummary } from '@music-app/shared-types'
 import { TrackRow } from '@/entities/track'
 import { AlbumCard } from '@/entities/album'
 import { useArtist } from '@/features/catalog/model/use-artist.query'
+import { useFavoriteStatusQuery } from '@/features/library'
 import { usePlayerStore } from '@/features/player'
+import { TrackMenu } from '@/widgets/track-menu'
 
 const route = useRoute()
 const playerStore = usePlayerStore()
@@ -17,6 +19,11 @@ const { artistQuery, topTracksQuery, albumsQuery } = useArtist(artistId)
 const artist = computed(() => artistQuery.data.value)
 const topTracks = computed(() => topTracksQuery.data.value)
 const albums = computed(() => albumsQuery.data.value)
+
+const favoriteStatusQuery = useFavoriteStatusQuery(() =>
+  (topTracks.value?.items ?? []).map((track) => track.providerId),
+)
+const favoriteStatus = computed(() => favoriteStatusQuery.data.value ?? {})
 
 const isTopTracksPending = computed(() => topTracksQuery.isPending.value)
 const isTopTracksError = computed(() => topTracksQuery.isError.value)
@@ -57,11 +64,16 @@ function onPlayTrack(track: TrackSummary) {
       <p v-else-if="!topTracks?.items?.length">No tracks found.</p>
       <div v-else>
         <TrackRow
-          v-for="track in topTracks.items"
+          v-for="(track, index) in topTracks.items"
           :key="track.providerId"
           :track="track"
+          :index="index"
           @play="onPlayTrack(track)"
-        />
+        >
+          <template #actions>
+            <TrackMenu :track="track" :is-liked="favoriteStatus[track.providerId]" />
+          </template>
+        </TrackRow>
       </div>
     </section>
 

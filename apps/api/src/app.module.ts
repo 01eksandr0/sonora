@@ -12,6 +12,7 @@ import { CatalogModule } from './modules/catalog/catalog.module.js'
 import { RecommendationsModule } from './modules/recommendations/recommendations.module.js'
 import { PlayerModule } from './modules/player/player.module.js'
 import { LibraryModule } from './modules/library/library.module.js'
+import { PlaylistsModule } from './modules/playlists/playlists.module.js'
 
 @Module({
   imports: [
@@ -27,6 +28,7 @@ import { LibraryModule } from './modules/library/library.module.js'
     RecommendationsModule,
     PlayerModule,
     LibraryModule,
+    PlaylistsModule,
   ],
   providers: [{ provide: APP_GUARD, useClass: ThrottlerGuard }],
 })

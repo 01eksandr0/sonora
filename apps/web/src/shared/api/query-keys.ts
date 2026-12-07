@@ -15,6 +15,20 @@ export const queryKeys = {
     artistAlbums: (id: string, limit: number, offset: number) =>
       ['catalog', 'artist', id, 'albums', limit, offset] as const,
   },
+  playlists: {
+    root: ['playlists'] as const,
+    all: (trackId?: string) => ['playlists', 'list', trackId ?? 'all'] as const,
+    detail: (id: string) => ['playlists', 'detail', id] as const,
+  },
+  library: {
+    all: ['library'] as const,
+    favoritesRoot: ['library', 'favorites'] as const,
+    favorites: (limit: number, offset: number) =>
+      ['library', 'favorites', 'list', limit, offset] as const,
+    favoriteStatusRoot: ['library', 'favorite-status'] as const,
+    favoriteStatus: (ids: string[]) =>
+      ['library', 'favorite-status', [...ids].sort().join(',')] as const,
+  },
   recommendations: {
     collection: ['recommendations', 'collection'] as const,
   },
