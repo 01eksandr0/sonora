@@ -2,7 +2,7 @@
 import { computed } from 'vue'
 import { RouterLink, useRoute } from 'vue-router'
 import type { TrackSummary } from '@music-app/shared-types'
-import { IconArrowUpRight, IconPlayerPlayFilled, IconPlus } from '@tabler/icons-vue'
+import { IconChevronRight, IconPlayerPlayFilled, IconPlus } from '@tabler/icons-vue'
 import { ROUTE_NAMES } from '@/app/router/routes'
 import { PlaylistCard } from '@/entities/playlist'
 import { TrackRow } from '@/entities/track'
@@ -20,25 +20,29 @@ const sections = [
     label: 'Favorites',
     route: ROUTE_NAMES.library,
     heading: 'Your favorites',
-    description: 'Tracks you love, all in one place.',
+    emptyTitle: 'Tracks you save will appear here',
+    description: 'Keep exploring and your collection will grow with you.',
   },
   {
     label: 'Playlists',
     route: ROUTE_NAMES.playlists,
     heading: 'Your playlists',
-    description: 'Create playlists and collect your favorite music.',
+    emptyTitle: 'Create a playlist for every mood',
+    description: 'Keep exploring and your collection will grow with you.',
   },
   {
     label: 'Albums',
     route: ROUTE_NAMES.albums,
-    heading: 'Your albums',
-    description: 'Albums you have saved will appear here.',
+    heading: 'Saved albums',
+    emptyTitle: 'Albums you save will appear here',
+    description: 'Keep exploring and your collection will grow with you.',
   },
   {
     label: 'Artists',
     route: ROUTE_NAMES.artists,
-    heading: 'Your artists',
-    description: 'Artists you follow will appear here.',
+    heading: 'Followed artists',
+    emptyTitle: 'Artists you follow will appear here',
+    description: 'Keep exploring and your collection will grow with you.',
   },
 ]
 
@@ -71,34 +75,30 @@ function playAllFavorites() {
 </script>
 
 <template>
-  <main class="library-page">
-    <header class="library-header">
-      <div>
-        <span class="eyebrow">YOUR COLLECTION</span>
-        <h1>Library</h1>
-      </div>
+  <main class="content-wrap section-page">
+    <p class="eyebrow accent-text">Your library</p>
+    <h1>{{ currentSection.heading }}</h1>
 
-      <nav class="library-nav">
-        <RouterLink
-          v-for="section in sections"
-          :key="section.route"
-          :to="{ name: section.route }"
-          class="library-nav-link"
-          :class="{ active: route.name === section.route }"
-        >
-          {{ section.label }}
-        </RouterLink>
-      </nav>
-    </header>
+    <nav class="search-categories library-tabs" aria-label="Library sections">
+      <RouterLink
+        v-for="section in sections"
+        :key="section.route"
+        :to="{ name: section.route }"
+        class="library-tab"
+        :class="{ 'is-active': route.name === section.route }"
+      >
+        {{ section.label }}
+      </RouterLink>
+    </nav>
 
-    <section class="library-content">
+    <section>
       <template v-if="isPlaylistsPage">
-        <div class="page-heading">
-          <h2>Your playlists</h2>
+        <div v-if="playlists.length" class="section-heading">
+          <h3>{{ playlists.length }} {{ playlists.length === 1 ? 'playlist' : 'playlists' }}</h3>
 
           <button
             type="button"
-            class="primary-action-btn"
+            class="primary-button"
             @click="playlistModalStore.openCreatePlaylist()"
           >
             <IconPlus :size="15" />
@@ -115,18 +115,18 @@ function playAllFavorites() {
           </button>
         </div>
 
-        <div v-else-if="playlists.length" class="playlists-grid">
+        <div v-if="playlists.length" class="playlists-grid">
           <PlaylistCard v-for="playlist in playlists" :key="playlist.id" :playlist="playlist" />
         </div>
 
-        <div v-else class="empty-state">
+        <div v-else class="section-empty">
           <div class="empty-orbit"><span /><span /></div>
-          <h2>{{ currentSection.heading }}</h2>
+          <h2>{{ currentSection.emptyTitle }}</h2>
           <p>{{ currentSection.description }}</p>
 
           <button
             type="button"
-            class="primary-action-btn"
+            class="primary-button"
             @click="playlistModalStore.openCreatePlaylist()"
           >
             <IconPlus :size="15" />
@@ -136,15 +136,10 @@ function playAllFavorites() {
       </template>
 
       <template v-else-if="route.name === ROUTE_NAMES.library">
-        <div v-if="favorites.length" class="page-heading">
-          <div>
-            <h2>Your favorites</h2>
-            <p class="section-subtitle">
-              {{ totalFavorites }} {{ totalFavorites === 1 ? 'track' : 'tracks' }}
-            </p>
-          </div>
+        <div v-if="favorites.length" class="section-heading">
+          <h3>{{ totalFavorites }} {{ totalFavorites === 1 ? 'track' : 'tracks' }}</h3>
 
-          <button type="button" class="primary-action-btn" @click="playAllFavorites">
+          <button type="button" class="primary-button" @click="playAllFavorites">
             <IconPlayerPlayFilled :size="14" />
             Play
           </button>
@@ -160,7 +155,7 @@ function playAllFavorites() {
         </div>
 
         <template v-else-if="favorites.length">
-          <div class="favorites-list">
+          <div class="track-list favorites-list">
             <TrackRow
               v-for="(track, index) in favorites"
               :key="track.id"
@@ -186,26 +181,26 @@ function playAllFavorites() {
           </div>
         </template>
 
-        <div v-else class="empty-state">
+        <div v-else class="section-empty">
           <div class="empty-orbit"><span /><span /></div>
-          <h2>{{ currentSection.heading }}</h2>
+          <h2>{{ currentSection.emptyTitle }}</h2>
           <p>{{ currentSection.description }}</p>
 
-          <RouterLink class="discover-link" :to="{ name: ROUTE_NAMES.search }">
+          <RouterLink class="primary-button" :to="{ name: ROUTE_NAMES.search }">
             Discover music
-            <IconArrowUpRight :size="15" />
+            <IconChevronRight :size="15" />
           </RouterLink>
         </div>
       </template>
 
-      <div v-else class="empty-state">
+      <div v-else class="section-empty">
         <div class="empty-orbit"><span /><span /></div>
-        <h2>{{ currentSection.heading }}</h2>
+        <h2>{{ currentSection.emptyTitle }}</h2>
         <p>{{ currentSection.description }}</p>
 
-        <RouterLink class="discover-link" :to="{ name: ROUTE_NAMES.search }">
+        <RouterLink class="primary-button" :to="{ name: ROUTE_NAMES.search }">
           Discover music
-          <IconArrowUpRight :size="15" />
+          <IconChevronRight :size="15" />
         </RouterLink>
       </div>
     </section>
@@ -213,95 +208,39 @@ function playAllFavorites() {
 </template>
 
 <style scoped>
-.library-page {
-  margin: 0 auto;
-  max-width: 1100px;
-  padding: 36px 40px 80px;
+.library-tabs {
+  margin: 0 0 36px;
 }
 
-.library-header {
-  align-items: flex-end;
-  border-bottom: 1px solid #25252d;
-  display: flex;
-  justify-content: space-between;
-  gap: 24px;
-  margin-bottom: 32px;
-  padding-bottom: 24px;
-}
-
-.eyebrow {
+.library-tab {
   color: var(--sonora-muted);
-  font-size: 10px;
-  font-weight: 700;
-  letter-spacing: 0.14em;
-}
-
-.library-header h1 {
-  color: var(--sonora-text);
-  font-size: 32px;
-  font-weight: 700;
-  margin: 8px 0 0;
-}
-
-.library-nav {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 22px;
-}
-
-.library-nav-link {
-  color: var(--sonora-muted);
-  font-size: 13px;
+  font-size: 12px;
   text-decoration: none;
-  transition: color 0.2s;
+  transition: color 0.2s ease;
 }
 
-.library-nav-link:hover,
-.library-nav-link.active {
+.library-tab:hover,
+.library-tab.is-active {
   color: var(--sonora-accent);
 }
 
-.library-content {
-  min-height: 240px;
-}
-
-.page-heading {
-  align-items: center;
-  display: flex;
-  justify-content: space-between;
-  gap: 16px;
-  margin-bottom: 24px;
-}
-
-.page-heading h2 {
-  color: var(--sonora-text);
-  font-size: 20px;
-  margin: 0;
-}
-
-.section-subtitle {
-  color: var(--sonora-muted);
-  font-size: 12px;
-  margin: 4px 0 0;
-}
-
-.primary-action-btn {
-  align-items: center;
+/* Keep .primary-button text dark inside .section-heading where global button color is muted */
+.section-heading .primary-button {
   background: var(--sonora-accent);
-  border: 0;
-  border-radius: 999px;
-  color: #12140e;
-  cursor: pointer;
-  display: inline-flex;
+  color: #151810;
   font-size: 12px;
-  font-weight: 700;
-  gap: 6px;
-  padding: 9px 18px;
+  gap: 8px;
+  padding: 10px 18px;
+}
+
+.section-heading .primary-button:hover {
+  background: #e5fc73;
+  color: #151810;
 }
 
 .playlists-grid {
   display: grid;
-  gap: 24px;
+  gap: 20px;
   grid-template-columns: repeat(auto-fill, minmax(180px, 1fr));
 }
 
@@ -348,84 +287,9 @@ function playAllFavorites() {
   color: #e88b8b;
 }
 
-.empty-state {
-  align-items: center;
-  display: flex;
-  flex-direction: column;
-  padding: 70px 20px;
-  text-align: center;
-}
-
-.empty-orbit {
-  align-items: center;
-  border: 1px solid #30303a;
-  border-radius: 50%;
-  display: flex;
-  height: 64px;
-  justify-content: center;
-  margin-bottom: 24px;
-  position: relative;
-  width: 64px;
-}
-
-.empty-orbit span {
-  background: var(--sonora-accent);
-  border-radius: 50%;
-  height: 7px;
-  position: absolute;
-  width: 7px;
-}
-
-.empty-orbit span:first-child {
-  transform: translateX(-11px);
-}
-
-.empty-orbit span:last-child {
-  opacity: 0.5;
-  transform: translateX(11px);
-}
-
-.empty-state h2 {
-  color: var(--sonora-text);
-  font-size: 18px;
-  margin: 0 0 8px;
-}
-
-.empty-state p {
-  color: var(--sonora-muted);
-  font-size: 13px;
-  margin: 0 0 20px;
-}
-
-.discover-link {
-  align-items: center;
-  color: var(--sonora-accent);
-  display: inline-flex;
-  font-size: 12px;
-  gap: 6px;
-  text-decoration: none;
-}
-
-.discover-link:hover {
-  text-decoration: underline;
-}
-
 @media (max-width: 640px) {
-  .library-page {
-    padding: 24px 18px 60px;
-  }
-
-  .library-header {
-    align-items: flex-start;
-    flex-direction: column;
-  }
-
-  .library-nav {
-    gap: 16px;
-  }
-
   .playlists-grid {
-    gap: 16px;
+    gap: 13px;
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }

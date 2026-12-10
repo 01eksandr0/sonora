@@ -5,6 +5,7 @@ import { ApiError } from '@music-app/api-client'
 import type { TrackSummary } from '@music-app/shared-types'
 import {
   IconCheck,
+  IconChevronRight,
   IconEdit,
   IconLock,
   IconMusic,
@@ -218,7 +219,7 @@ function finishTrackDrag() {
 </script>
 
 <template>
-  <main class="playlist-page">
+  <main class="content-wrap section-page playlist-page">
     <p v-if="playlistQuery.isPending.value" class="status-text">Loading playlist...</p>
 
     <div v-else-if="playlistQuery.isError.value" class="error-screen">
@@ -281,12 +282,12 @@ function finishTrackDrag() {
           <div class="playlist-actions">
             <button
               type="button"
-              class="play-playlist-btn"
+              class="primary-button"
               :disabled="!playlist.tracks.length"
               @click="togglePlayPlaylist"
             >
-              <IconPlayerPauseFilled v-if="isPlayingThisPlaylist" :size="16" />
-              <IconPlayerPlayFilled v-else :size="16" />
+              <IconPlayerPauseFilled v-if="isPlayingThisPlaylist" :size="15" />
+              <IconPlayerPlayFilled v-else :size="15" />
               {{ isPlayingThisPlaylist ? 'Pause' : 'Play' }}
             </button>
 
@@ -354,10 +355,13 @@ function finishTrackDrag() {
         </div>
       </div>
 
-      <div v-else class="empty-tracks">
-        <p>No tracks in this playlist yet.</p>
-        <RouterLink :to="{ name: ROUTE_NAMES.search }" class="back-link">
-          Discover music
+      <div v-else class="section-empty">
+        <div class="empty-orbit"><span /><span /></div>
+        <h2>No tracks in this playlist yet</h2>
+        <p>Find songs you love and add them here.</p>
+        <RouterLink :to="{ name: ROUTE_NAMES.search }" class="primary-button">
+          Find music to add
+          <IconChevronRight :size="15" />
         </RouterLink>
       </div>
 
@@ -405,9 +409,6 @@ function finishTrackDrag() {
 <style scoped>
 .playlist-page {
   color: var(--sonora-text);
-  margin: 0 auto;
-  max-width: 1100px;
-  padding: 36px 40px 80px;
 }
 
 .status-text {
@@ -454,7 +455,7 @@ function finishTrackDrag() {
 }
 
 .hero-cover {
-  border-radius: 12px;
+  border-radius: 18px;
   box-shadow: 0 12px 40px rgb(0 0 0 / 35%);
   flex-shrink: 0;
   height: 220px;
@@ -519,23 +520,10 @@ function finishTrackDrag() {
   margin-top: 16px;
 }
 
-.play-playlist-btn {
-  align-items: center;
-  background: var(--sonora-accent);
-  border: 0;
-  border-radius: 999px;
-  color: #12140e;
-  cursor: pointer;
-  display: inline-flex;
-  font-size: 13px;
-  font-weight: 700;
-  gap: 7px;
-  padding: 10px 22px;
-}
-
-.play-playlist-btn:disabled {
+.primary-button:disabled {
   cursor: not-allowed;
   opacity: 0.45;
+  transform: none;
 }
 
 .action-btn {
@@ -604,16 +592,6 @@ function finishTrackDrag() {
   outline: 1px solid var(--sonora-accent);
 }
 
-.empty-tracks {
-  align-items: center;
-  color: var(--sonora-muted);
-  display: flex;
-  flex-direction: column;
-  font-size: 13px;
-  gap: 10px;
-  padding: 48px 16px;
-}
-
 .modal-overlay {
   align-items: center;
   background: rgb(0 0 0 / 72%);
@@ -654,10 +632,6 @@ function finishTrackDrag() {
 }
 
 @media (max-width: 640px) {
-  .playlist-page {
-    padding: 24px 18px 60px;
-  }
-
   .playlist-hero {
     align-items: flex-start;
     flex-direction: column;

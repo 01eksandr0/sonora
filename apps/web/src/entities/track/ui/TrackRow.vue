@@ -208,6 +208,20 @@ function handleClick() {
   text-align: right;
 }
 
+@media (max-width: 900px) {
+  .track-row {
+    grid-template-columns: 24px 44px minmax(0, 1fr) 45px;
+  }
+
+  .track-row.has-actions {
+    grid-template-columns: 24px 44px minmax(0, 1fr) 45px 32px;
+  }
+
+  .album {
+    display: none;
+  }
+}
+
 @media (max-width: 640px) {
   .track-row {
     gap: 10px;
@@ -221,10 +235,6 @@ function handleClick() {
   .cover {
     height: 40px;
     width: 40px;
-  }
-
-  .album {
-    display: none;
   }
 }
 </style>

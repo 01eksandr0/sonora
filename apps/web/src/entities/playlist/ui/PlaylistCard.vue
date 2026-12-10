@@ -45,7 +45,7 @@ defineProps<{
 
 .playlist-cover {
   aspect-ratio: 1;
-  border-radius: 8px;
+  border-radius: 18px;
   object-fit: cover;
   width: 100%;
 }

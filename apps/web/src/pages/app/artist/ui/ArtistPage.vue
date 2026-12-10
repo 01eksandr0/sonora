@@ -62,7 +62,7 @@ function onPlayTrack(track: TrackSummary) {
       <p v-if="isTopTracksPending">Loading tracks...</p>
       <p v-else-if="isTopTracksError">Failed to load tracks.</p>
       <p v-else-if="!topTracks?.items?.length">No tracks found.</p>
-      <div v-else>
+      <div v-else class="track-list">
         <TrackRow
           v-for="(track, index) in topTracks.items"
           :key="track.providerId"

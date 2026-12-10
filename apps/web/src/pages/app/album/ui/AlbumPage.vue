@@ -64,7 +64,7 @@ function onPlayTrack(track: TrackSummary) {
       <p v-else-if="isError">Failed to load tracks.</p>
       <p v-else-if="!album?.tracks?.length">No tracks found.</p>
 
-      <div v-else>
+      <div v-else class="track-list">
         <TrackRow
           v-for="(track, index) in album.tracks"
           :key="track.providerId"
