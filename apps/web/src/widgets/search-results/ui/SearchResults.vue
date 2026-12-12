@@ -1,13 +1,16 @@
 <script setup lang="ts">
+import { computed } from 'vue'
 import type { TrackSummary, ArtistSummary, AlbumSummary } from '@music-app/shared-types'
 import { TrackRow } from '@/entities/track'
 import { ArtistCard } from '@/entities/artist'
 import { AlbumCard } from '@/entities/album'
 import { IconChevronRight } from '@tabler/icons-vue'
+import { useFavoriteStatusQuery } from '@/features/library'
+import { TrackMenu } from '@/widgets/track-menu'
 
 type SearchTab = 'all' | 'tracks' | 'artists' | 'albums' | 'playlists'
 
-defineProps<{
+const props = defineProps<{
   activeTab: SearchTab
   tracks: TrackSummary[]
   artists: ArtistSummary[]
@@ -21,6 +24,14 @@ defineEmits<{
   selectTab: [tab: SearchTab]
   play: [track: TrackSummary]
 }>()
+
+const visibleTracks = computed(() =>
+  props.activeTab === 'all' ? props.tracks.slice(0, 5) : props.tracks,
+)
+const favoriteStatusQuery = useFavoriteStatusQuery(() =>
+  visibleTracks.value.map((track) => track.providerId),
+)
+const favoriteStatus = computed(() => favoriteStatusQuery.data.value ?? {})
 </script>
 
 <template>
@@ -42,12 +53,16 @@ defineEmits<{
 
       <div class="track-list">
         <TrackRow
-          v-for="(track, index) in activeTab === 'all' ? tracks.slice(0, 5) : tracks"
+          v-for="(track, index) in visibleTracks"
           :key="track.providerId"
           :track="track"
           :index="index"
           @play="$emit('play', $event)"
-        />
+        >
+          <template #actions>
+            <TrackMenu :track="track" :is-liked="favoriteStatus[track.providerId]" />
+          </template>
+        </TrackRow>
       </div>
     </section>
 

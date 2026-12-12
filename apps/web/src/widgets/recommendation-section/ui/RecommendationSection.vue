@@ -1,10 +1,13 @@
 <script setup lang="ts">
+import { computed } from 'vue'
 import type { TrackSummary } from '@music-app/shared-types'
-import { IconMusic, IconPlayerPlayFilled, IconPlayerPauseFilled } from '@tabler/icons-vue'
+import { IconMusic } from '@tabler/icons-vue'
+import { TrackRow } from '@/entities/track'
+import { useFavoriteStatusQuery } from '@/features/library'
 import { usePlayerStore } from '@/features/player'
-import { SonoraEqualizer } from '@/shared/ui'
+import { TrackMenu } from '@/widgets/track-menu'
 
-defineProps<{
+const props = defineProps<{
   tracks: TrackSummary[]
   loading: boolean
   refreshing: boolean
@@ -16,13 +19,13 @@ defineEmits<{
 }>()
 
 const playerStore = usePlayerStore()
+const favoriteStatusQuery = useFavoriteStatusQuery(() =>
+  props.tracks.map((track) => track.providerId),
+)
+const favoriteStatus = computed(() => favoriteStatusQuery.data.value ?? {})
 
 function handleTrackClick(track: TrackSummary) {
-  if (playerStore.currentTrack?.providerId === track.providerId) {
-    playerStore.togglePlay()
-  } else {
-    playerStore.playTrack(track, { type: 'collection' })
-  }
+  playerStore.playTrack(track, { type: 'collection' })
 }
 </script>
 
@@ -47,44 +50,18 @@ function handleTrackClick(track: TrackSummary) {
     </p>
 
     <div v-else class="track-list">
-      <div
+      <TrackRow
         v-for="(track, index) in tracks"
         :key="track.providerId"
-        class="track cursor-pointer"
-        :class="{ 'is-playing': playerStore.currentTrack?.providerId === track.providerId }"
-        role="button"
-        tabindex="0"
-        @click="handleTrackClick(track)"
+        :track="track"
+        :index="index"
+        @play="handleTrackClick"
       >
-        <span class="track-number">
-          <template
-            v-if="
-              playerStore.currentTrack?.providerId === track.providerId && playerStore.isPlaying
-            "
-          >
-            <SonoraEqualizer class="eq-indicator" />
-            <IconPlayerPauseFilled :size="14" class="accent-text hover-pause" />
-          </template>
-          <template v-else-if="playerStore.currentTrack?.providerId === track.providerId">
-            <IconPlayerPlayFilled :size="14" class="accent-text" />
-          </template>
-          <template v-else>
-            {{ index + 1 }}
-          </template>
-        </span>
-        <img
-          v-if="track.album.cover.small"
-          class="cover"
-          :src="track.album.cover.small"
-          :alt="`${track.album.title} cover`"
-        />
-        <div v-else class="cover cover-empty"><IconMusic :size="18" /></div>
-        <div class="track-name">
-          <strong>{{ track.title }}</strong>
-          <span>{{ track.artist.name }}</span>
-        </div>
-        <span class="album">{{ track.album.title }}</span>
-      </div>
+        <template #actions>
+          <TrackMenu :track="track" :is-liked="favoriteStatus[track.providerId]" />
+        </template>
+      </TrackRow>
+
       <p v-if="tracks.length < 50" class="collection-note">
         Showing {{ tracks.length }} of 50 available songs.
       </p>
@@ -107,9 +84,7 @@ function handleTrackClick(track: TrackSummary) {
   margin: 0;
 }
 
-.collection-heading > span,
-.album,
-.track-number {
+.collection-heading > span {
   color: var(--sonora-muted);
   font-size: 12px;
 }
@@ -131,110 +106,9 @@ function handleTrackClick(track: TrackSummary) {
   cursor: pointer;
 }
 
-.track {
-  align-items: center;
-  border-bottom: 1px solid #202027;
-  cursor: pointer;
-  display: grid;
-  gap: 14px;
-  grid-template-columns: 24px 44px minmax(0, 1fr) minmax(100px, 0.8fr);
-  padding: 9px 4px;
-  transition: background 0.15s ease;
-}
-
-.track:hover {
-  background: #15151b;
-}
-
-.track.is-playing .track-name strong {
-  color: var(--sonora-accent);
-}
-
-.track.is-playing .track-number {
-  color: var(--sonora-accent);
-}
-
-.accent-text {
-  color: var(--sonora-accent);
-}
-
 .collection-note {
   color: var(--sonora-muted);
   font-size: 11px;
   margin: 14px 4px;
-}
-
-.track-number {
-  align-items: center;
-  display: flex;
-  justify-content: center;
-}
-
-.hover-pause,
-.track:hover .eq-indicator {
-  display: none;
-}
-
-.track:hover .hover-pause {
-  display: block;
-}
-
-.cover {
-  border-radius: 4px;
-  height: 44px;
-  object-fit: cover;
-  width: 44px;
-}
-
-.cover-empty {
-  align-items: center;
-  background: var(--sonora-card);
-  color: var(--sonora-muted);
-  display: flex;
-  justify-content: center;
-}
-
-.track-name {
-  min-width: 0;
-}
-
-.track-name strong,
-.track-name span {
-  display: block;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.track-name strong {
-  font-size: 13px;
-}
-
-.track-name span {
-  color: var(--sonora-muted);
-  font-size: 11px;
-  margin-top: 4px;
-}
-
-.album {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-@media (max-width: 640px) {
-  .track {
-    gap: 10px;
-    grid-template-columns: 20px 40px minmax(0, 1fr);
-  }
-
-  .cover {
-    height: 40px;
-    width: 40px;
-  }
-
-  .album {
-    display: none;
-  }
 }
 </style>

@@ -2,6 +2,7 @@
 @import 'tailwindcss';
 
 :root {
+  color-scheme: dark;
   --sonora-bg: #0b0b0f;
   --sonora-sidebar: #101014;
   --sonora-surface: #17171e;
@@ -39,6 +40,33 @@ body {
   font-feature-settings: 'cv02', 'cv03', 'cv04', 'cv11';
   color: var(--sonora-text);
   background: var(--sonora-bg);
+}
+
+button,
+input {
+  font: inherit;
+}
+
+button {
+  cursor: pointer;
+}
+
+::-webkit-scrollbar {
+  width: 5px;
+  height: 5px;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  background: rgba(141, 141, 152, 0.25);
+  border-radius: 3px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: rgba(141, 141, 152, 0.4);
 }
 
 #app {
@@ -993,4 +1021,13 @@ body {
   display: block;
   height: 100%;
   width: 70%;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    scroll-behavior: auto !important;
+    transition-duration: 0.01ms !important;
+  }
 }
