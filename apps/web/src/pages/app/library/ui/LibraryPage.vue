@@ -4,9 +4,15 @@ import { RouterLink, useRoute } from 'vue-router'
 import type { TrackSummary } from '@music-app/shared-types'
 import { IconChevronRight, IconPlayerPlayFilled, IconPlus } from '@tabler/icons-vue'
 import { ROUTE_NAMES } from '@/app/router/routes'
+import { AlbumCard } from '@/entities/album'
+import { ArtistCard } from '@/entities/artist'
 import { PlaylistCard } from '@/entities/playlist'
 import { TrackRow } from '@/entities/track'
-import { useInfiniteFavoritesQuery } from '@/features/library'
+import {
+  useFavoriteAlbumsQuery,
+  useFavoriteArtistsQuery,
+  useInfiniteFavoritesQuery,
+} from '@/features/library'
 import { usePlayerStore } from '@/features/player'
 import { usePlaylistModalStore, usePlaylistsQuery } from '@/features/playlists'
 import { TrackMenu } from '@/widgets/track-menu'
@@ -55,6 +61,12 @@ const isPlaylistsPage = computed(() => route.name === ROUTE_NAMES.playlists)
 const playlistsQuery = usePlaylistsQuery()
 const playlists = computed(() => playlistsQuery.data.value?.items ?? [])
 
+const favoriteArtistsQuery = useFavoriteArtistsQuery()
+const favoriteArtists = computed(() => favoriteArtistsQuery.data.value?.items ?? [])
+
+const favoriteAlbumsQuery = useFavoriteAlbumsQuery()
+const favoriteAlbums = computed(() => favoriteAlbumsQuery.data.value?.items ?? [])
+
 const favoritesQuery = useInfiniteFavoritesQuery(50)
 const favorites = computed(
   () => favoritesQuery.data.value?.pages.flatMap((page) => page.items) ?? [],
@@ -92,6 +104,7 @@ function playAllFavorites() {
     </nav>
 
     <section>
+      <!-- Playlists -->
       <template v-if="isPlaylistsPage">
         <div v-if="playlists.length" class="section-heading">
           <h3>{{ playlists.length }} {{ playlists.length === 1 ? 'playlist' : 'playlists' }}</h3>
@@ -115,7 +128,7 @@ function playAllFavorites() {
           </button>
         </div>
 
-        <div v-if="playlists.length" class="playlists-grid">
+        <div v-else-if="playlists.length" class="playlists-grid">
           <PlaylistCard v-for="playlist in playlists" :key="playlist.id" :playlist="playlist" />
         </div>
 
@@ -123,7 +136,6 @@ function playAllFavorites() {
           <div class="empty-orbit"><span /><span /></div>
           <h2>{{ currentSection.emptyTitle }}</h2>
           <p>{{ currentSection.description }}</p>
-
           <button
             type="button"
             class="primary-button"
@@ -135,6 +147,7 @@ function playAllFavorites() {
         </div>
       </template>
 
+      <!-- Favorite tracks -->
       <template v-else-if="route.name === ROUTE_NAMES.library">
         <div v-if="favorites.length" class="section-heading">
           <h3>{{ totalFavorites }} {{ totalFavorites === 1 ? 'track' : 'tracks' }}</h3>
@@ -185,7 +198,6 @@ function playAllFavorites() {
           <div class="empty-orbit"><span /><span /></div>
           <h2>{{ currentSection.emptyTitle }}</h2>
           <p>{{ currentSection.description }}</p>
-
           <RouterLink class="primary-button" :to="{ name: ROUTE_NAMES.search }">
             Discover music
             <IconChevronRight :size="15" />
@@ -193,11 +205,75 @@ function playAllFavorites() {
         </div>
       </template>
 
+      <!-- Favorite albums -->
+      <template v-else-if="route.name === ROUTE_NAMES.albums">
+        <div v-if="favoriteAlbums.length" class="section-heading">
+          <h3>
+            {{ favoriteAlbums.length }} {{ favoriteAlbums.length === 1 ? 'album' : 'albums' }}
+          </h3>
+        </div>
+
+        <p v-if="favoriteAlbumsQuery.isPending.value" class="status-message">Loading albums...</p>
+
+        <div v-else-if="favoriteAlbumsQuery.isError.value" class="status-block">
+          <p class="status-message error-message">Could not load albums. Please try again.</p>
+          <button type="button" class="retry-btn" @click="favoriteAlbumsQuery.refetch()">
+            Try again
+          </button>
+        </div>
+
+        <div v-else-if="favoriteAlbums.length" class="saved-items-grid">
+          <AlbumCard v-for="album in favoriteAlbums" :key="album.providerId" :album="album" />
+        </div>
+
+        <div v-else class="section-empty">
+          <div class="empty-orbit"><span /><span /></div>
+          <h2>{{ currentSection.emptyTitle }}</h2>
+          <p>{{ currentSection.description }}</p>
+          <RouterLink class="primary-button" :to="{ name: ROUTE_NAMES.search }">
+            Discover music
+            <IconChevronRight :size="15" />
+          </RouterLink>
+        </div>
+      </template>
+
+      <!-- Favorite artists -->
+      <template v-else-if="route.name === ROUTE_NAMES.artists">
+        <div v-if="favoriteArtists.length" class="section-heading">
+          <h3>
+            {{ favoriteArtists.length }} {{ favoriteArtists.length === 1 ? 'artist' : 'artists' }}
+          </h3>
+        </div>
+
+        <p v-if="favoriteArtistsQuery.isPending.value" class="status-message">Loading artists...</p>
+
+        <div v-else-if="favoriteArtistsQuery.isError.value" class="status-block">
+          <p class="status-message error-message">Could not load artists. Please try again.</p>
+          <button type="button" class="retry-btn" @click="favoriteArtistsQuery.refetch()">
+            Try again
+          </button>
+        </div>
+
+        <div v-else-if="favoriteArtists.length" class="saved-items-grid">
+          <ArtistCard v-for="artist in favoriteArtists" :key="artist.providerId" :artist="artist" />
+        </div>
+
+        <div v-else class="section-empty">
+          <div class="empty-orbit"><span /><span /></div>
+          <h2>{{ currentSection.emptyTitle }}</h2>
+          <p>{{ currentSection.description }}</p>
+          <RouterLink class="primary-button" :to="{ name: ROUTE_NAMES.search }">
+            Discover music
+            <IconChevronRight :size="15" />
+          </RouterLink>
+        </div>
+      </template>
+
+      <!-- Fallback -->
       <div v-else class="section-empty">
         <div class="empty-orbit"><span /><span /></div>
         <h2>{{ currentSection.emptyTitle }}</h2>
         <p>{{ currentSection.description }}</p>
-
         <RouterLink class="primary-button" :to="{ name: ROUTE_NAMES.search }">
           Discover music
           <IconChevronRight :size="15" />
@@ -224,7 +300,6 @@ function playAllFavorites() {
   color: var(--sonora-accent);
 }
 
-/* Keep .primary-button text dark inside .section-heading where global button color is muted */
 .section-heading .primary-button {
   background: var(--sonora-accent);
   color: #151810;
@@ -242,6 +317,12 @@ function playAllFavorites() {
   display: grid;
   gap: 20px;
   grid-template-columns: repeat(auto-fill, minmax(180px, 1fr));
+}
+
+.saved-items-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(160px, 1fr));
+  gap: 24px;
 }
 
 .favorites-list {
@@ -290,6 +371,11 @@ function playAllFavorites() {
 @media (max-width: 640px) {
   .playlists-grid {
     gap: 13px;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .saved-items-grid {
+    gap: 16px;
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }

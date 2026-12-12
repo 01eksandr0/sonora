@@ -36,6 +36,8 @@ model User {
   tasteProfile             TasteProfile?
   recommendationCollection RecommendationCollection?
   favoriteTracks           FavoriteTrack[]
+  favoriteArtists          FavoriteArtist[]
+  favoriteAlbums           FavoriteAlbum[]
   listeningHistory         ListeningHistory[]
   playlists                Playlist[]
 
@@ -207,6 +209,41 @@ model FavoriteTrack {
   @@unique([userId, provider, providerId])
   @@index([userId, createdAt(sort: Desc)])
   @@map("favorite_tracks")
+}
+
+model FavoriteArtist {
+  id         String        @id @default(uuid())
+  userId     String        @map("user_id")
+  provider   MusicProvider @default(DEEZER)
+  providerId String        @map("provider_id")
+  name       String
+  images     Json?         @default("{}")
+  createdAt  DateTime      @default(now()) @map("created_at")
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, provider, providerId])
+  @@index([userId, createdAt(sort: Desc)])
+  @@map("favorite_artists")
+}
+
+model FavoriteAlbum {
+  id               String        @id @default(uuid())
+  userId           String        @map("user_id")
+  provider         MusicProvider @default(DEEZER)
+  providerId       String        @map("provider_id")
+  title            String
+  artistProviderId String        @map("artist_provider_id")
+  artistName       String        @map("artist_name")
+  cover            Json?         @default("{}")
+  releaseDate      DateTime?     @map("release_date")
+  createdAt        DateTime      @default(now()) @map("created_at")
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, provider, providerId])
+  @@index([userId, createdAt(sort: Desc)])
+  @@map("favorite_albums")
 }
 
 model ListeningHistory {

@@ -11,6 +11,8 @@ import type {
   OnboardingOptionsResponse,
   RegisterRequest,
   RecommendationCollectionResponse,
+  FavoriteAlbumSummary,
+  FavoriteArtistSummary,
   FavoriteStatusResponse,
   FavoriteTrackSummary,
   PlayerEventRequest,
@@ -132,6 +134,32 @@ export function createApiClient(options: HttpClientOptions) {
         }),
       getFavorites: (params?: { limit?: number; offset?: number }) =>
         http.get<Paginated<FavoriteTrackSummary>>('/library/favorites/tracks', { query: params }),
+
+      addFavoriteArtist: (id: string) =>
+        http.post<{ success: boolean }>(`/library/favorites/artists/${encodeURIComponent(id)}`),
+      removeFavoriteArtist: (id: string) =>
+        http.delete<{ success: boolean }>(`/library/favorites/artists/${encodeURIComponent(id)}`),
+      getFavoriteArtists: (params?: { limit?: number; offset?: number }) =>
+        http.get<Paginated<FavoriteArtistSummary>>('/library/favorites/artists', {
+          query: params,
+        }),
+      getFavoriteArtistStatus: (ids: string[]) =>
+        http.get<FavoriteStatusResponse>('/library/favorites/artists/status', {
+          query: { ids: ids.join(',') },
+        }),
+
+      addFavoriteAlbum: (id: string) =>
+        http.post<{ success: boolean }>(`/library/favorites/albums/${encodeURIComponent(id)}`),
+      removeFavoriteAlbum: (id: string) =>
+        http.delete<{ success: boolean }>(`/library/favorites/albums/${encodeURIComponent(id)}`),
+      getFavoriteAlbums: (params?: { limit?: number; offset?: number }) =>
+        http.get<Paginated<FavoriteAlbumSummary>>('/library/favorites/albums', {
+          query: params,
+        }),
+      getFavoriteAlbumStatus: (ids: string[]) =>
+        http.get<FavoriteStatusResponse>('/library/favorites/albums/status', {
+          query: { ids: ids.join(',') },
+        }),
     },
   }
 }

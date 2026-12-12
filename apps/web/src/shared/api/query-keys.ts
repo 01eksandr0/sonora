@@ -28,6 +28,16 @@ export const queryKeys = {
     favoriteStatusRoot: ['library', 'favorite-status'] as const,
     favoriteStatus: (ids: string[]) =>
       ['library', 'favorite-status', [...ids].sort().join(',')] as const,
+
+    favoriteArtists: (limit: number, offset: number) =>
+      ['library', 'favorite-artists', 'list', limit, offset] as const,
+    favoriteArtistStatus: (ids: string[]) =>
+      ['library', 'favorite-artists', 'status', [...ids].sort().join(',')] as const,
+
+    favoriteAlbums: (limit: number, offset: number) =>
+      ['library', 'favorite-albums', 'list', limit, offset] as const,
+    favoriteAlbumStatus: (ids: string[]) =>
+      ['library', 'favorite-albums', 'status', [...ids].sort().join(',')] as const,
   },
   recommendations: {
     collection: ['recommendations', 'collection'] as const,
