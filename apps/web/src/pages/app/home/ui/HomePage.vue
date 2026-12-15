@@ -1,9 +1,13 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import { useQuery } from '@tanstack/vue-query'
+import { IconPlayerPlayFilled } from '@tabler/icons-vue'
 import { api } from '@/shared/api/client'
 import { queryKeys } from '@/shared/api/query-keys'
+import { usePlayerStore } from '@/features/player'
 import { RecommendationSection } from '@/widgets/recommendation-section'
+
+const playerStore = usePlayerStore()
 
 const collection = useQuery({
   queryKey: queryKeys.recommendations.collection,
@@ -24,120 +28,197 @@ const isRefreshing = computed(() => {
   const data = collection.data.value
   return Boolean(data && 'status' in data && data.status === 'refreshing')
 })
+
+function playMix() {
+  const firstTrack = tracks.value[0]
+  if (!firstTrack) return
+  playerStore.playTrack(firstTrack, { type: 'collection' })
+}
 </script>
 
 <template>
-  <main class="home">
-    <section class="home-hero">
-      <div>
-        <p class="eyebrow">CURATED FOR YOU</p>
-        <h1>Find your<br /><span>next favorite.</span></h1>
-        <p class="hero-copy">A handpicked mix from the edges of your taste.</p>
+  <main class="content-wrap">
+    <section class="hero-card">
+      <div class="hero-copy">
+        <p class="eyebrow accent-text">Curated for you</p>
+        <h1>Find your<br /><em>next favorite.</em></h1>
+        <p class="hero-meta">A handpicked mix from the edges of your taste.</p>
+        <button v-if="tracks.length" class="primary-button" type="button" @click="playMix">
+          <IconPlayerPlayFilled :size="15" />
+          Play mix
+        </button>
       </div>
+
       <div class="hero-art" aria-hidden="true">
-        <span />
-        <span />
+        <div class="hero-sun" />
+        <div class="hero-ring hero-ring-one" />
+        <div class="hero-ring hero-ring-two" />
+        <span class="hero-word">SONORA<br /><i>VOL. 04</i></span>
       </div>
     </section>
 
-    <RecommendationSection
-      :tracks="tracks"
-      :loading="collection.isPending.value"
-      :refreshing="isRefreshing"
-      :error="collection.isError.value"
-      @retry="collection.refetch()"
-    />
+    <div class="recent-block">
+      <RecommendationSection
+        :tracks="tracks"
+        :loading="collection.isPending.value"
+        :refreshing="isRefreshing"
+        :error="collection.isError.value"
+        @retry="collection.refetch()"
+      />
+    </div>
   </main>
 </template>
 
 <style scoped>
-.home {
-  color: var(--sonora-text);
-  margin: 0 auto;
-  max-width: 1240px;
-  padding: 28px 5vw 60px;
-}
-
-.home-hero {
-  align-items: center;
+.hero-card {
   background: #1a2020;
-  border-radius: 18px;
+  border-radius: 20px;
   display: flex;
-  justify-content: space-between;
-  margin-bottom: 42px;
-  min-height: 250px;
+  min-height: 300px;
   overflow: hidden;
-  padding: 32px 40px;
   position: relative;
 }
 
-.eyebrow {
-  color: var(--sonora-accent);
-  font-size: 10px;
-  font-weight: 700;
-  letter-spacing: 0.14em;
-  margin: 0 0 10px;
-}
-
-h1 {
-  font-size: clamp(38px, 5vw, 64px);
-  letter-spacing: -0.075em;
-  line-height: 0.95;
-  margin: 16px 0;
-}
-
-h1 span {
-  color: var(--sonora-accent);
-}
-
 .hero-copy {
-  color: var(--sonora-muted);
+  padding: 48px;
+  position: relative;
+  z-index: 1;
+}
+
+.hero-copy h1 {
+  font-size: clamp(40px, 5vw, 69px);
+  letter-spacing: -0.075em;
+  line-height: 0.91;
+  margin: 17px 0 16px;
+}
+
+.hero-copy h1 em {
+  color: var(--sonora-accent);
+  font-style: normal;
+}
+
+.hero-meta {
+  color: #a5aca0;
   font-size: 12px;
-  margin: 0;
+  margin: 0 0 23px;
 }
 
 .hero-art {
   background: #314a3a;
-  border-radius: 50%;
-  height: 210px;
-  margin-right: 4%;
+  margin-left: auto;
+  overflow: hidden;
   position: relative;
-  width: 210px;
+  width: 47%;
 }
 
-.hero-art::before,
-.hero-art span {
-  border: 1px solid rgb(242 241 237 / 45%);
+.hero-art::before {
+  background: #d8f35b;
   border-radius: 50%;
   content: '';
-  inset: 12%;
+  height: 215px;
+  left: 35%;
+  opacity: 0.8;
   position: absolute;
+  top: 35px;
+  width: 215px;
 }
 
-.hero-art span:first-child {
-  background: var(--sonora-accent);
-  border: 0;
-  inset: 31%;
+.hero-sun {
+  background: #ee7754;
+  border-radius: 50%;
+  height: 155px;
+  left: 46%;
+  position: absolute;
+  top: 67px;
+  width: 155px;
+  z-index: 1;
 }
 
-.hero-art span:last-child {
-  inset: 22%;
+.hero-ring {
+  border: 1px solid rgba(242, 241, 237, 0.45);
+  border-radius: 50%;
+  height: 280px;
+  left: 21%;
+  position: absolute;
+  top: 1px;
+  width: 280px;
+  z-index: 2;
+}
+
+.hero-ring-two {
+  height: 365px;
+  left: 5%;
+  top: -42px;
+  width: 365px;
+}
+
+.hero-word {
+  bottom: 31px;
+  color: #f3f3e9;
+  font-size: 16px;
+  font-weight: 700;
+  left: 38px;
+  letter-spacing: 0.18em;
+  line-height: 1.1;
+  position: absolute;
+  z-index: 3;
+}
+
+.hero-word i {
+  color: var(--sonora-accent);
+  font-size: 8px;
+  font-style: normal;
+  letter-spacing: 0.25em;
 }
 
 @media (max-width: 640px) {
-  .home {
-    padding: 24px 20px 36px;
+  .hero-card {
+    height: 360px;
   }
 
-  .home-hero {
-    min-height: 230px;
-    padding: 26px;
+  .hero-copy {
+    padding: 30px 26px;
   }
 
   .hero-art {
-    height: 120px;
-    margin-right: -70px;
-    width: 120px;
+    bottom: 0;
+    height: 180px;
+    left: 0;
+    position: absolute;
+    width: 100%;
+  }
+
+  .hero-art::before {
+    height: 150px;
+    left: 49%;
+    top: 18px;
+    width: 150px;
+  }
+
+  .hero-sun {
+    height: 105px;
+    left: 53%;
+    top: 40px;
+    width: 105px;
+  }
+
+  .hero-ring {
+    height: 200px;
+    left: 25%;
+    top: -15px;
+    width: 200px;
+  }
+
+  .hero-ring-two {
+    height: 260px;
+    left: 7%;
+    top: -45px;
+    width: 260px;
+  }
+
+  .hero-word {
+    bottom: 19px;
+    left: 26px;
   }
 }
 </style>

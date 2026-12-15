@@ -1,13 +1,23 @@
-import { IsNotEmpty, IsOptional, IsString, ValidateNested } from 'class-validator'
+import { IsIn, IsNotEmpty, IsOptional, IsString, ValidateNested } from 'class-validator'
 import { Type } from 'class-transformer'
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger'
 import type { PlayerContext } from '@music-app/shared-types'
 
+const PLAYER_CONTEXT_TYPES = [
+  'search',
+  'artist',
+  'album',
+  'playlist',
+  'collection',
+  'favorites',
+] as const
+
 export class PlayerContextDto implements PlayerContext {
-  @ApiProperty({ enum: ['search', 'artist', 'album', 'playlist', 'collection'] })
+  @ApiProperty({ enum: PLAYER_CONTEXT_TYPES })
+  @IsIn(PLAYER_CONTEXT_TYPES)
   @IsString()
   @IsNotEmpty()
-  type!: 'search' | 'artist' | 'album' | 'playlist' | 'collection'
+  type!: PlayerContext['type']
 
   @ApiPropertyOptional()
   @IsString()

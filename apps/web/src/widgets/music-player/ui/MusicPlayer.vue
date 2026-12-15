@@ -1,7 +1,9 @@
 <script setup lang="ts">
+import { ref } from 'vue'
 import {
   IconChevronLeft,
   IconChevronRight,
+  IconChevronUp,
   IconHeart,
   IconMusic,
   IconPlayerPauseFilled,
@@ -10,8 +12,15 @@ import {
   IconVolume2,
 } from '@tabler/icons-vue'
 import { usePlayerStore } from '@/features/player'
+import ExpandedPlayer from './ExpandedPlayer.vue'
 
 const playerStore = usePlayerStore()
+const expandButtonRef = ref<HTMLButtonElement | null>(null)
+
+function handleCloseExpanded() {
+  playerStore.closeExpanded()
+  expandButtonRef.value?.focus()
+}
 
 function formatTime(seconds: number): string {
   const s = Math.floor(seconds || 0)
@@ -39,7 +48,15 @@ function onVolumeClick(event: MouseEvent) {
 
 <template>
   <footer v-if="playerStore.currentTrack" class="player-bar">
-    <div class="player-track">
+    <div
+      class="player-track"
+      role="button"
+      tabindex="0"
+      aria-label="Expand player"
+      @click="playerStore.openExpanded()"
+      @keydown.enter.prevent="playerStore.openExpanded()"
+      @keydown.space.prevent="playerStore.openExpanded()"
+    >
       <img
         v-if="playerStore.currentTrack.album?.cover?.small"
         :src="playerStore.currentTrack.album.cover.small"
@@ -60,32 +77,42 @@ function onVolumeClick(event: MouseEvent) {
         :class="{ 'is-liked': playerStore.isLiked }"
         aria-label="Favorite track"
         type="button"
-        @click="playerStore.toggleLike"
+        @click.stop="playerStore.toggleLike"
       >
         <IconHeart :size="17" :fill="playerStore.isLiked ? 'currentColor' : 'none'" />
+      </button>
+
+      <button
+        ref="expandButtonRef"
+        class="expand-btn"
+        aria-label="Expand player"
+        type="button"
+        @click.stop="playerStore.openExpanded()"
+      >
+        <IconChevronUp :size="17" />
       </button>
     </div>
 
     <div class="player-controls">
       <div class="control-buttons">
-        <button aria-label="Previous" type="button" @click="playerStore.previous">
+        <button aria-label="Previous" type="button" @click.stop="playerStore.previous">
           <IconChevronLeft :size="16" />
         </button>
         <button
           class="main-play"
           :aria-label="playerStore.isPlaying ? 'Pause' : 'Play'"
           type="button"
-          @click="playerStore.togglePlay"
+          @click.stop="playerStore.togglePlay"
         >
           <IconPlayerPauseFilled v-if="playerStore.isPlaying" :size="16" />
           <IconPlayerPlayFilled v-else :size="16" />
         </button>
-        <button aria-label="Next" type="button" @click="playerStore.next">
+        <button aria-label="Next" type="button" @click.stop="playerStore.next">
           <IconChevronRight :size="16" />
         </button>
       </div>
 
-      <div class="progress-line" role="slider" aria-label="Seek track" @click="onSeekClick">
+      <div class="progress-line" role="slider" aria-label="Seek track" @click.stop="onSeekClick">
         <span :style="{ width: `${playerStore.progressPercent}%` }" />
         <i :style="{ left: `${playerStore.progressPercent}%` }" />
       </div>
@@ -97,16 +124,18 @@ function onVolumeClick(event: MouseEvent) {
         type="button"
         class="volume-btn"
         aria-label="Toggle mute"
-        @click="playerStore.toggleMute"
+        @click.stop="playerStore.toggleMute"
       >
         <IconVolume2 v-if="!playerStore.isMuted && playerStore.volume > 0" :size="18" />
         <IconVolume v-else :size="18" />
       </button>
-      <div class="volume-line" role="slider" aria-label="Adjust volume" @click="onVolumeClick">
+      <div class="volume-line" role="slider" aria-label="Adjust volume" @click.stop="onVolumeClick">
         <span :style="{ width: `${playerStore.isMuted ? 0 : playerStore.volume}%` }" />
       </div>
     </div>
   </footer>
+
+  <ExpandedPlayer v-if="playerStore.isExpanded" @close="handleCloseExpanded" />
 </template>
 
 <style scoped>
@@ -128,9 +157,24 @@ function onVolumeClick(event: MouseEvent) {
 
 .player-track {
   align-items: center;
+  cursor: pointer;
   display: flex;
   gap: 11px;
   min-width: 0;
+}
+
+.expand-btn {
+  background: transparent;
+  border: 0;
+  color: #7f7f86;
+  cursor: pointer;
+  flex-shrink: 0;
+  padding: 5px;
+  transition: color 0.2s ease;
+}
+
+.expand-btn:hover {
+  color: var(--sonora-text);
 }
 
 .track-cover {
@@ -310,7 +354,8 @@ function onVolumeClick(event: MouseEvent) {
     order: 1;
   }
 
-  .player-heart {
+  .player-heart,
+  .expand-btn {
     display: none;
   }
 }

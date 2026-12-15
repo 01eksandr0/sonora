@@ -16,6 +16,9 @@ const isHome = computed(() => route.name === ROUTE_NAMES.home)
 const pageLabel = computed(() => {
   if (route.name === ROUTE_NAMES.search) return 'Search'
   if (route.name === ROUTE_NAMES.library) return 'Favorites'
+  if (route.name === ROUTE_NAMES.playlists) return 'Playlists'
+  if (route.name === ROUTE_NAMES.albums) return 'Albums'
+  if (route.name === ROUTE_NAMES.artists) return 'Artists'
   if (route.name === ROUTE_NAMES.profile) return 'Profile'
   if (route.name === ROUTE_NAMES.settings) return 'Settings'
   if (route.name === ROUTE_NAMES.artist) return 'Artist'

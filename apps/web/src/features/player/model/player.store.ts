@@ -6,7 +6,7 @@ import type {
   PlayerState,
   TrackSummary,
 } from '@music-app/shared-types'
-import { api } from '@/shared/api/client'
+import { api, queryClient, queryKeys } from '@/shared/api'
 
 export const usePlayerStore = defineStore('player', () => {
   const audio = typeof Audio !== 'undefined' ? new Audio() : ({} as HTMLAudioElement)
@@ -22,6 +22,7 @@ export const usePlayerStore = defineStore('player', () => {
   const queue = ref<TrackSummary[]>([])
   const context = ref<PlayerContext | null>(null)
   const isBuffering = ref(false)
+  const isExpanded = ref(false)
   // Bumped by every track switch; responses from older switches are dropped so they can't override the newer track.
   let switchSeq = 0
   let initialized = false
@@ -133,6 +134,31 @@ export const usePlayerStore = defineStore('player', () => {
     queue.value = state.queue || []
     context.value = state.context ?? null
     isLiked.value = !!state.isLiked
+    if (!state.currentTrack) {
+      isExpanded.value = false
+    }
+  }
+
+  function openExpanded() {
+    if (currentTrack.value) {
+      isExpanded.value = true
+    }
+  }
+
+  function closeExpanded() {
+    isExpanded.value = false
+  }
+
+  function toggleExpanded() {
+    if (isExpanded.value) {
+      isExpanded.value = false
+    } else {
+      openExpanded()
+    }
+  }
+
+  function setLiked(val: boolean) {
+    isLiked.value = val
   }
 
   async function initFromBackend() {
@@ -331,6 +357,7 @@ export const usePlayerStore = defineStore('player', () => {
       } else {
         await api.library.removeFavoriteTrack(id)
       }
+      queryClient.invalidateQueries({ queryKey: queryKeys.library.all })
     } catch {
       // revert on failure
       isLiked.value = !newLiked
@@ -349,8 +376,13 @@ export const usePlayerStore = defineStore('player', () => {
     queue,
     context,
     isBuffering,
+    isExpanded,
     progressPercent,
     initFromBackend,
+    openExpanded,
+    closeExpanded,
+    toggleExpanded,
+    setLiked,
     playTrack,
     togglePlay,
     next,

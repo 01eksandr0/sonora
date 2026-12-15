@@ -6,6 +6,11 @@ import { PrismaService } from '../../infrastructure/database/prisma.service.js'
 import { CatalogService } from '../catalog/catalog.service.js'
 import { trackCollectionSchema } from './track-summary.schema.js'
 
+type ArtistPreference = {
+  name: string
+  score: number
+}
+
 @Injectable()
 export class RecommendationsService {
   private readonly logger = new Logger(RecommendationsService.name)
@@ -16,21 +21,9 @@ export class RecommendationsService {
   ) {}
 
   async getCollection(userId: string): Promise<RecommendationCollectionResponse> {
-    const profile = await this.prisma.tasteProfile.findUnique({
-      where: { userId },
-      include: { artists: true },
-    })
-
-    if (!profile || profile.artists.length === 0) {
-      return {
-        tracks: [],
-        refreshedAt: null,
-        nextRefreshAt: null,
-      }
-    }
-
     const now = new Date()
 
+    // Return the cached collection before loading user preferences.
     const existingCollection = await this.prisma.recommendationCollection.findUnique({
       where: { userId },
     })
@@ -44,6 +37,118 @@ export class RecommendationsService {
           refreshedAt: existingCollection.refreshedAt?.toISOString() ?? null,
           nextRefreshAt: existingCollection.nextRefreshAt.toISOString(),
         }
+      }
+    }
+
+    const [profile, favorites, listeningHistory] = await Promise.all([
+      this.prisma.tasteProfile.findUnique({
+        where: { userId },
+        include: { artists: true },
+      }),
+      this.prisma.favoriteTrack.findMany({
+        where: { userId },
+        select: { artistName: true },
+      }),
+      this.prisma.listeningHistory.findMany({
+        where: { userId },
+        orderBy: { startedAt: 'desc' },
+        take: 100,
+        select: {
+          artistName: true,
+          listenedSeconds: true,
+          completed: true,
+        },
+      }),
+    ])
+
+    const preferences = new Map<string, ArtistPreference>()
+
+    const addPreference = (name: string, score: number) => {
+      const normalizedName = name.trim().toLowerCase()
+
+      if (!normalizedName) return
+
+      const existing = preferences.get(normalizedName)
+
+      if (existing) {
+        existing.score += score
+      } else {
+        preferences.set(normalizedName, { name: name.trim(), score })
+      }
+    }
+
+    // Initial preferences selected during onboarding.
+    for (const artist of profile?.artists ?? []) {
+      addPreference(artist.artistName, Math.max(0, artist.weight))
+    }
+
+    // Liked tracks are a strong positive signal.
+    const favoriteCounts = new Map<string, number>()
+
+    for (const favorite of favorites) {
+      const key = favorite.artistName.trim().toLowerCase()
+      if (!key) continue
+
+      favoriteCounts.set(key, (favoriteCounts.get(key) ?? 0) + 1)
+
+      if (!preferences.has(key)) {
+        preferences.set(key, { name: favorite.artistName.trim(), score: 0 })
+      }
+    }
+
+    for (const [key, count] of favoriteCounts) {
+      const artist = preferences.get(key)
+
+      if (artist) {
+        artist.score += Math.min(count, 3) * 3
+      }
+    }
+
+    // Listening activity contributes only when at least 10 seconds were heard.
+    const listeningCounts = new Map<string, { name: string; listens: number; completed: number }>()
+
+    for (const listen of listeningHistory) {
+      if (listen.listenedSeconds < 10) continue
+
+      const key = listen.artistName.trim().toLowerCase()
+      if (!key) continue
+
+      const existing = listeningCounts.get(key)
+
+      if (existing) {
+        existing.listens += 1
+        if (listen.completed) existing.completed += 1
+      } else {
+        listeningCounts.set(key, {
+          name: listen.artistName.trim(),
+          listens: 1,
+          completed: listen.completed ? 1 : 0,
+        })
+      }
+    }
+
+    for (const [key, activity] of listeningCounts) {
+      const artist = preferences.get(key)
+
+      const score = Math.min(activity.listens, 5) * 0.6 + Math.min(activity.completed, 3) * 0.5
+
+      if (artist) {
+        artist.score += score
+      } else {
+        preferences.set(key, {
+          name: activity.name,
+          score,
+        })
+      }
+    }
+
+    const preferredArtists = [...preferences.values()].sort((a, b) => b.score - a.score).slice(0, 8)
+
+    if (preferredArtists.length === 0) {
+      return {
+        tracks: [],
+        refreshedAt: null,
+        nextRefreshAt: null,
       }
     }
 
@@ -123,14 +228,12 @@ export class RecommendationsService {
     }
 
     try {
-      const preferredArtists = profile.artists.map((artist) => artist.artistName)
-
       const matchedArtists = await Promise.all(
-        preferredArtists.map(async (artistName) => {
-          const result = await this.catalogService.search(artistName, 25, 0)
+        preferredArtists.map(async ({ name }) => {
+          const result = await this.catalogService.search(name, 25, 0)
 
           const matches = result.artists.items.filter(
-            (artist) => artist.name.trim().toLowerCase() === artistName.trim().toLowerCase(),
+            (artist) => artist.name.trim().toLowerCase() === name.trim().toLowerCase(),
           )
 
           const uniqueIds = new Set(matches.map((artist) => artist.providerId))
@@ -156,7 +259,7 @@ export class RecommendationsService {
       const tracks: (typeof tracksByArtist)[number][number][] = []
       const seenTracks = new Set<string>()
 
-      for (let index = 0; tracks.length < 50; index += 1) {
+      for (let index = 0; tracks.length < 25; index += 1) {
         let foundTrack = false
 
         for (const artistTracks of tracksByArtist) {
@@ -173,7 +276,7 @@ export class RecommendationsService {
           seenTracks.add(key)
           tracks.push(track)
 
-          if (tracks.length === 50) break
+          if (tracks.length === 25) break
         }
 
         if (!foundTrack) break
