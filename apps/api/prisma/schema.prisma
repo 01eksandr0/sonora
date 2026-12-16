@@ -36,7 +36,10 @@ model User {
   tasteProfile             TasteProfile?
   recommendationCollection RecommendationCollection?
   favoriteTracks           FavoriteTrack[]
+  favoriteArtists          FavoriteArtist[]
+  favoriteAlbums           FavoriteAlbum[]
   listeningHistory         ListeningHistory[]
+  playlists                Playlist[]
 
   @@map("users")
 }
@@ -145,8 +148,9 @@ model Track {
   createdAt    DateTime      @default(now()) @map("created_at")
   updatedAt    DateTime      @updatedAt @map("updated_at")
 
-  artist Artist @relation(fields: [artistId], references: [id], onDelete: Cascade)
-  album  Album  @relation(fields: [albumId], references: [id], onDelete: Cascade)
+  artist         Artist          @relation(fields: [artistId], references: [id], onDelete: Cascade)
+  album          Album           @relation(fields: [albumId], references: [id], onDelete: Cascade)
+  playlistTracks PlaylistTrack[]
 
   @@unique([provider, providerId])
   @@map("tracks")
@@ -183,23 +187,63 @@ model RecommendationCollection {
 }
 
 model FavoriteTrack {
-  id         String        @id @default(uuid())
-  userId     String        @map("user_id")
-  provider   MusicProvider @default(DEEZER)
-  providerId String        @map("provider_id")
-  title      String
-  artistName String        @map("artist_name")
-  albumTitle String?       @map("album_title")
-  coverUrl   String?       @map("cover_url")
-  duration   Int
-  previewUrl String?       @map("preview_url")
-  createdAt  DateTime      @default(now()) @map("created_at")
+  id               String        @id @default(uuid())
+  userId           String        @map("user_id")
+  provider         MusicProvider @default(DEEZER)
+  providerId       String        @map("provider_id")
+  title            String
+  titleVersion     String?       @map("title_version")
+  artistProviderId String?       @map("artist_provider_id")
+  albumProviderId  String?       @map("album_provider_id")
+  artistName       String        @map("artist_name")
+  albumTitle       String?       @map("album_title")
+  coverUrl         String?       @map("cover_url")
+  cover            Json?         @default("{}")
+  duration         Int
+  explicit         Boolean       @default(false)
+  previewUrl       String?       @map("preview_url")
+  createdAt        DateTime      @default(now()) @map("created_at")
 
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@unique([userId, provider, providerId])
   @@index([userId, createdAt(sort: Desc)])
   @@map("favorite_tracks")
+}
+
+model FavoriteArtist {
+  id         String        @id @default(uuid())
+  userId     String        @map("user_id")
+  provider   MusicProvider @default(DEEZER)
+  providerId String        @map("provider_id")
+  name       String
+  images     Json?         @default("{}")
+  createdAt  DateTime      @default(now()) @map("created_at")
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, provider, providerId])
+  @@index([userId, createdAt(sort: Desc)])
+  @@map("favorite_artists")
+}
+
+model FavoriteAlbum {
+  id               String        @id @default(uuid())
+  userId           String        @map("user_id")
+  provider         MusicProvider @default(DEEZER)
+  providerId       String        @map("provider_id")
+  title            String
+  artistProviderId String        @map("artist_provider_id")
+  artistName       String        @map("artist_name")
+  cover            Json?         @default("{}")
+  releaseDate      DateTime?     @map("release_date")
+  createdAt        DateTime      @default(now()) @map("created_at")
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, provider, providerId])
+  @@index([userId, createdAt(sort: Desc)])
+  @@map("favorite_albums")
 }
 
 model ListeningHistory {
@@ -219,4 +263,36 @@ model ListeningHistory {
 
   @@index([userId, startedAt(sort: Desc)])
   @@map("listening_histories")
+}
+
+model Playlist {
+  id          String   @id @default(uuid())
+  userId      String   @map("user_id")
+  title       String
+  description String?
+  coverUrl    String?  @map("cover_url")
+  isPublic    Boolean  @default(false) @map("is_public")
+  createdAt   DateTime @default(now()) @map("created_at")
+  updatedAt   DateTime @updatedAt @map("updated_at")
+
+  user   User            @relation(fields: [userId], references: [id], onDelete: Cascade)
+  tracks PlaylistTrack[]
+
+  @@index([userId, updatedAt(sort: Desc)])
+  @@map("playlists")
+}
+
+model PlaylistTrack {
+  id         String   @id @default(uuid())
+  playlistId String   @map("playlist_id")
+  trackId    String   @map("track_id")
+  position   Int
+  addedAt    DateTime @default(now()) @map("added_at")
+
+  playlist Playlist @relation(fields: [playlistId], references: [id], onDelete: Cascade)
+  track    Track    @relation(fields: [trackId], references: [id], onDelete: Cascade)
+
+  @@unique([playlistId, trackId])
+  @@index([playlistId, position])
+  @@map("playlist_tracks")
 }
