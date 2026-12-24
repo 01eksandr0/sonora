@@ -59,9 +59,11 @@ export class HttpClient {
   async request<T>(method: string, path: string, options: RequestOptions = {}): Promise<T> {
     const url = this.buildUrl(path, options.query)
     const headers: Record<string, string> = { Accept: 'application/json', ...options.headers }
-    let body: string | undefined
+    let body: BodyInit | undefined
 
-    if (options.body !== undefined) {
+    if (options.body instanceof FormData) {
+      body = options.body
+    } else if (options.body !== undefined) {
       headers['Content-Type'] = 'application/json'
       body = JSON.stringify(options.body)
     }

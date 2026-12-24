@@ -195,8 +195,22 @@ export class PlayerQueueService {
 
     const isOrderedContext = context?.type === 'playlist' || context?.type === 'favorites'
 
+    const autoplaySettings = userId
+      ? await this.prisma.userSettings.findUnique({
+          where: { userId },
+          select: {
+            autoplaySimilarTracks: true,
+            hideExplicitTracks: true,
+          },
+        })
+      : null
+
+    const shouldAutoplaySimilarTracks = autoplaySettings?.autoplaySimilarTracks ?? true
+    const shouldHideExplicitTracks = autoplaySettings?.hideExplicitTracks ?? false
+
     // Do not add unrelated tracks when playing a playlist or favorites.
     if (
+      shouldAutoplaySimilarTracks &&
       !isOrderedContext &&
       candidates.filter((track) => !excludeIds.has(track.providerId)).length < 5 &&
       currentTrack.artist?.providerId
@@ -216,6 +230,7 @@ export class PlayerQueueService {
     // Charts fallback is also disabled for playlists and favorites.
     if (
       !isOrderedContext &&
+      shouldAutoplaySimilarTracks &&
       candidates.filter((track) => !excludeIds.has(track.providerId)).length < 5
     ) {
       try {
@@ -232,7 +247,11 @@ export class PlayerQueueService {
     const seen = new Set(excludeIds)
 
     for (const track of candidates) {
-      if ((isOrderedContext || track.previewUrl) && !seen.has(track.providerId)) {
+      if (
+        (!shouldHideExplicitTracks || !track.explicit) &&
+        (isOrderedContext || track.previewUrl) &&
+        !seen.has(track.providerId)
+      ) {
         seen.add(track.providerId)
         result.push(track)
 

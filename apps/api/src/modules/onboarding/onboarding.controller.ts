@@ -1,8 +1,8 @@
 import { Body, Controller, Get, Post, UseGuards } from '@nestjs/common'
-import type { CompleteOnboardingRequest } from '@music-app/shared-types'
 import { CurrentUser } from '../../common/decorators/current-user.decorator.js'
 import { JwtAuthGuard } from '../../common/guards/jwt-auth.guard.js'
 import type { UserWithProfileEntity } from '../users/users.service.js'
+import { CompleteOnboardingDto } from './dto/complete-onboarding.dto.js'
 import { OnboardingService } from './onboarding.service.js'
 
 @Controller('onboarding')
@@ -15,8 +15,13 @@ export class OnboardingController {
     return this.onboardingService.getOptions()
   }
 
+  @Get('preferences')
+  getPreferences(@CurrentUser() user: UserWithProfileEntity) {
+    return this.onboardingService.getPreferences(user.id)
+  }
+
   @Post()
-  complete(@CurrentUser() user: UserWithProfileEntity, @Body() body: CompleteOnboardingRequest) {
+  complete(@CurrentUser() user: UserWithProfileEntity, @Body() body: CompleteOnboardingDto) {
     return this.onboardingService.complete(user.id, body)
   }
 }

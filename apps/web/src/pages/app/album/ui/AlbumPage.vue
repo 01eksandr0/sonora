@@ -4,6 +4,7 @@ import { useRoute } from 'vue-router'
 import type { TrackSummary } from '@music-app/shared-types'
 import { IconHeart } from '@tabler/icons-vue'
 import { TrackRow } from '@/entities/track'
+import { useUserSettingsQuery } from '@/entities/user'
 import { useAlbum } from '@/features/catalog/model/use-album.query'
 import {
   useFavoriteAlbumStatusQuery,
@@ -21,6 +22,13 @@ const albumId = computed(() => String(route.params.id ?? ''))
 const { albumQuery } = useAlbum(albumId)
 
 const album = computed(() => albumQuery.data.value)
+const userSettingsQuery = useUserSettingsQuery()
+const visibleTracks = computed(() => {
+  const tracks = album.value?.tracks ?? []
+  return userSettingsQuery.data.value?.hideExplicitTracks
+    ? tracks.filter((track) => !track.explicit)
+    : tracks
+})
 const isPending = computed(() => albumQuery.isPending.value)
 const isError = computed(() => albumQuery.isError.value)
 
@@ -103,7 +111,7 @@ function onPlayTrack(track: TrackSummary) {
 
       <div v-else class="track-list">
         <TrackRow
-          v-for="(track, index) in album.tracks"
+          v-for="(track, index) in visibleTracks"
           :key="track.providerId"
           :track="track"
           :index="index"

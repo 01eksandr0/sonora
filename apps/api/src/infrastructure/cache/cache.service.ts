@@ -39,6 +39,29 @@ export class CacheService implements OnModuleInit, OnModuleDestroy {
     await this.redis.del(key)
   }
 
+  async delMany(keys: string[]): Promise<void> {
+    if (keys.length === 0) return
+    await this.redis.del(...keys)
+  }
+
+  async sadd(key: string, ...members: string[]): Promise<void> {
+    if (members.length === 0) return
+    await this.redis.sadd(key, ...members)
+  }
+
+  async srem(key: string, ...members: string[]): Promise<void> {
+    if (members.length === 0) return
+    await this.redis.srem(key, ...members)
+  }
+
+  async smembers(key: string): Promise<string[]> {
+    return this.redis.smembers(key)
+  }
+
+  async expire(key: string, ttlSeconds: number): Promise<void> {
+    await this.redis.expire(key, ttlSeconds)
+  }
+
   async getOrSet<T>(key: string, ttlSeconds: number, factory: () => Promise<T>): Promise<T> {
     const cached = await this.get<T>(key)
     if (cached !== null) return cached

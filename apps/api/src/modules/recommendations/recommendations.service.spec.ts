@@ -36,6 +36,9 @@ describe('RecommendationsService', () => {
     tasteProfile: {
       findUnique: vi.fn(),
     },
+    userSettings: {
+      findUnique: vi.fn().mockResolvedValue(null),
+    },
     favoriteTrack: {
       findMany: vi.fn(),
     },
@@ -60,7 +63,7 @@ describe('RecommendationsService', () => {
     prisma.tasteProfile.findUnique.mockResolvedValue({
       artists: [{ artistName: 'Onboarding Artist', weight: 1 }],
     })
-
+    prisma.userSettings.findUnique.mockResolvedValue(null)
     prisma.favoriteTrack.findMany.mockResolvedValue([])
     prisma.listeningHistory.findMany.mockResolvedValue([])
     prisma.recommendationCollection.findUnique.mockResolvedValue(null)
@@ -168,5 +171,16 @@ describe('RecommendationsService', () => {
         (id, index, ids) => ids.indexOf(id) === index,
       ),
     )
+  })
+
+  it('filters explicit tracks when hideExplicitTracks is enabled', async () => {
+    prisma.userSettings.findUnique.mockResolvedValue({ hideExplicitTracks: true })
+    catalogService.getArtistTopTracks.mockResolvedValue({
+      items: [createTrack('clean'), { ...createTrack('explicit'), explicit: true }],
+    })
+
+    const result = await service.getCollection('user-1')
+
+    expect(result.tracks.map((track) => track.providerId)).toEqual(['clean'])
   })
 })

@@ -13,6 +13,7 @@ import { RecommendationsModule } from './modules/recommendations/recommendations
 import { PlayerModule } from './modules/player/player.module.js'
 import { LibraryModule } from './modules/library/library.module.js'
 import { PlaylistsModule } from './modules/playlists/playlists.module.js'
+import { HistoryModule } from './modules/history/history.module.js'
 
 @Module({
   imports: [
@@ -29,6 +30,7 @@ import { PlaylistsModule } from './modules/playlists/playlists.module.js'
     PlayerModule,
     LibraryModule,
     PlaylistsModule,
+    HistoryModule,
   ],
   providers: [{ provide: APP_GUARD, useClass: ThrottlerGuard }],
 })

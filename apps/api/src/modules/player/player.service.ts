@@ -284,13 +284,44 @@ export class PlayerService {
     const state = await this.getState(userId)
     const current = state.currentTrack
 
+    const settings = await this.prisma.userSettings.findUnique({
+      where: { userId },
+      select: {
+        autoplaySimilarTracks: true,
+        hideExplicitTracks: true,
+      },
+    })
+
+    const isAutoplayDisabled = settings?.autoplaySimilarTracks === false
+    let rebuiltQueueWithoutAutoplay = false
+
+    if (isAutoplayDisabled && current && state.context?.type !== 'playlist') {
+      const excludeIds = this.buildExcludeIds(current, state.history, [], state.context)
+
+      state.queue = await this.playerQueueService.getUpcomingCandidates(
+        current,
+        state.context,
+        excludeIds,
+        userId,
+      )
+      rebuiltQueueWithoutAutoplay = true
+    }
+
     if (current) {
       state.history.unshift(current)
       if (state.history.length > 50) state.history.pop()
     }
+    if (settings?.hideExplicitTracks) {
+      state.queue = state.queue.filter((track) => !track.explicit)
+    }
 
     // If queue is empty or low, replenish (playlists load all remaining tracks at play()).
-    if (state.context?.type !== 'playlist' && state.queue.length <= 2 && current) {
+    if (
+      !rebuiltQueueWithoutAutoplay &&
+      state.context?.type !== 'playlist' &&
+      state.queue.length <= 2 &&
+      current
+    ) {
       const excludeIds = this.buildExcludeIds(current, state.history, state.queue, state.context)
       const cursorTrack =
         state.context?.type === 'favorites' ? (state.queue.at(-1) ?? current) : current

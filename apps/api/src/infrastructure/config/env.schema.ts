@@ -20,6 +20,7 @@ export const envSchema = z.object({
 
   DEEZER_API_URL: z.url().default('https://api.deezer.com'),
   DEEZER_API_TOKENS: z.string().default(''),
+  UPLOADS_DIR: z.string().min(1).default('uploads'),
 })
 
 export type Env = z.infer<typeof envSchema>

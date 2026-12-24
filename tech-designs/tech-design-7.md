@@ -80,6 +80,7 @@
 
 > [!IMPORTANT]
 > Критичні знахідки з коду, які необхідно врахувати:
+>
 > 1. `OnboardingService.complete()` зараз викликає `deleteMany({ where: { profileId: profile.id } })` без фільтра `source: 'ONBOARDING'`, що видаляє сигнали `LIKE`/`LISTEN`/`SKIP`/`MANUAL`.
 > 2. `JwtStrategy.validate()` перевіряє лише `usersService.findById(payload.sub)` без перевірки активної сесії в Redis — відкликання refresh-сесії не блокує виданий access-токен до завершення його TTL.
 > 3. `AuthModule` вже імпортує `UsersModule`: якщо `UsersModule` імпортує `AuthModule` (для `JwtAuthGuard` і `AuthService`), потрібно використати `forwardRef()` в обох модулях.
@@ -115,15 +116,53 @@
 Поля:
 
 - `displayName` (опціонально)
-- `avatarUrl` (опціонально, nullable)
 
 Вимоги:
 
 - Користувач може змінювати тільки власний профіль.
 - `displayName` повинен проходити валідацію: `.trim()`, довжина `2..50` символів (узгоджено з `RegisterDto`), заборонити порожній рядок або рядок із пробілів.
-- `avatarUrl` повинен проходити перевірку URL (`http`/`https`, макс. довжина `500`), дозволити `null` для очищення аватара.
-- Повертати `UserWithProfile` через `usersService.toResponseDto()` без приватних полів (`passwordHash`).
+- Повернути `UserWithProfile` через `usersService.toResponseDto()` без приватних полів (`passwordHash`).
 - Оновлення профілю не повинно змінювати дані авторизації або музичні вподобання.
+- Аватар керується окремими endpoint-ами `POST /users/profile/avatar` та `DELETE /users/profile/avatar` (див. розділ 3.1.1).
+
+### 3.1.1. Завантаження аватара профілю
+
+Користувач повинен мати можливість завантажити власне фото з галереї пристрою, замінити поточний аватар або видалити його.
+
+**Frontend:**
+
+- Вибір зображення через системний файловий діалог.
+- Попередній перегляд вибраного зображення до збереження.
+- Можливість скасувати вибір.
+- Підтримувані формати: JPEG, PNG, WebP.
+- Максимальний розмір файлу: 5 MB.
+- Після успішного завантаження оновлювати TanStack Query та `useSessionStore`.
+- Показувати стани завантаження, успіху та помилки.
+
+**Backend API:**
+
+- `POST /users/profile/avatar` — завантаження нового аватара (`multipart/form-data`, поле `file`).
+- `DELETE /users/profile/avatar` — видалення поточного аватара.
+- `GET /users/profile/avatar/:filename` — отримання зображення за іменем файлу.
+
+**Вимоги до зберігання:**
+
+- Зберігати файли на сервері в окремій директорії `avatars`.
+- Використовувати випадкове UUID-ім'я файлу замість оригінального імені користувача.
+- Перевіряти фактичний формат файлу за його вмістом, а не лише за MIME-типом із запиту.
+- Дозволяти тільки JPEG, PNG та WebP.
+- Обмежити розмір файлу до 5 MB.
+- Зберігати в `UserProfile.avatarUrl` відносний URL зображення, а не його вміст.
+- Під час заміни аватара видаляти попередній файл після успішного оновлення запису в БД.
+- Під час видалення акаунта очищати пов'язаний файл аватара.
+- Не видаляти зовнішні URL, які не належать файловому сховищу застосунку.
+
+**Production:**
+
+- Використовувати `UPLOADS_DIR` для визначення директорії завантажень.
+- У production зберігати файли в `/app/uploads`.
+- Підключити постійний Docker volume `uploads_data`, щоб файли не втрачалися після перезапуску або перевипуску контейнера API.
+- Публічне отримання зображень не повинно вимагати авторизації, але завантаження та видалення доступні лише автентифікованому користувачу.
 
 ## 3.2. Зміна пароля
 
@@ -316,7 +355,7 @@ settings UserSettings?
 
 У `packages/shared-types` додати типи за існуючою конвенцією проєкту (`*Request` для запитів, інтерфейси відповідей без дублювання):
 
-- `UpdateProfileRequest` (`displayName?: string`, `avatarUrl?: string | null`)
+- `UpdateProfileRequest` (`displayName?: string`)
 - `ChangePasswordRequest` (`currentPassword: string`, `newPassword: string`)
 - `DeleteAccountRequest` (`password: string`)
 - `UserSettings` (`defaultPlaylistIsPublic: boolean`, `autoplaySimilarTracks: boolean`, `hideExplicitTracks: boolean`, `createdAt`, `updatedAt`)
@@ -337,6 +376,12 @@ auth: {
 }
 users: {
   updateProfile: (body: UpdateProfileRequest) => http.patch<UserWithProfile>('/users/profile', { body }),
+  uploadAvatar: (file: File) => {
+    const formData = new FormData()
+    formData.append('file', file)
+    return http.post<UserWithProfile>('/users/profile/avatar', { body: formData })
+  },
+  deleteAvatar: () => http.delete<UserWithProfile>('/users/profile/avatar'),
   getSettings: () => http.get<UserSettings>('/users/settings'),
   updateSettings: (body: UpdateUserSettingsRequest) => http.patch<UserSettings>('/users/settings', { body }),
   deleteMe: (body: DeleteAccountRequest) => http.delete<{ success: boolean }>('/users/me', { body }),
@@ -362,7 +407,8 @@ history: {
 
 - Відображення аватара (`avatarUrl` з fallback на ініціали) та оновлення його в `AppHeader.vue` / `AppSidebar.vue` за потреби.
 - Відображення `displayName` та `email` (email лише для читання).
-- Форма редагування `displayName` і `avatarUrl` з кнопкою очищення аватара (`null`) та збереження змін.
+- Форма редагування `displayName`.
+- Окреме керування аватаром: вибір фото з галереї, попередній перегляд, скасування вибору, завантаження та видалення аватара через відповідні API endpoint-и.
 - Перехід до `SettingsPage`.
 - Після успішного збереження оновлювати **обидва** місця: `queryClient.setQueryData(queryKeys.currentUser, updatedUser)` **і** `sessionStore.setSession(updatedUser)` (оскільки `ProfilePage`, `SettingsPage`, `AppHeader` і `AppSidebar` читають дані з `useSessionStore`).
 
@@ -445,14 +491,14 @@ apps/web/src/
 - `users: { settings: ['users', 'settings'] as const }`
 - `onboarding: { preferences: ['onboarding', 'preferences'] as const }`
 
-| Операція | Дія з кешем та станом |
-|---|---|
-| Зміна профілю | `setQueryData(queryKeys.currentUser, user)` + `sessionStore.setSession(user)` |
-| Зміна музичних вподобань | Інвалідувати `queryKeys.onboarding.preferences` та `queryKeys.recommendations.collection` |
-| Зміна налаштувань | `setQueryData(queryKeys.users.settings, settings)` |
-| Очищення історії | Інвалідувати `queryKeys.recommendations.collection` |
-| Logout / Logout-all | `sessionStore.clear()`, `queryClient.clear()`, скинути стан аудіо/черги в `usePlayerStore` |
-| Видалення акаунта | `sessionStore.clear()`, `queryClient.clear()`, скинути стан плеєра, редирект на `ROUTE_NAMES.login` |
+| Операція                 | Дія з кешем та станом                                                                               |
+| ------------------------ | --------------------------------------------------------------------------------------------------- |
+| Зміна профілю            | `setQueryData(queryKeys.currentUser, user)` + `sessionStore.setSession(user)`                       |
+| Зміна музичних вподобань | Інвалідувати `queryKeys.onboarding.preferences` та `queryKeys.recommendations.collection`           |
+| Зміна налаштувань        | `setQueryData(queryKeys.users.settings, settings)`                                                  |
+| Очищення історії         | Інвалідувати `queryKeys.recommendations.collection`                                                 |
+| Logout / Logout-all      | `sessionStore.clear()`, `queryClient.clear()`, скинути стан аудіо/черги в `usePlayerStore`          |
+| Видалення акаунта        | `sessionStore.clear()`, `queryClient.clear()`, скинути стан плеєра, редирект на `ROUTE_NAMES.login` |
 
 Після зміни налаштувань `useUserSettingsQuery` оновлює кеш миттєво, тому `hideExplicitTracks`, `defaultPlaylistIsPublic` і `autoplaySimilarTracks` застосовуються без перезавантаження сторінки.
 
@@ -475,16 +521,17 @@ apps/web/src/
 
 Передбачити обробку таких ситуацій:
 
-| Операція | Можлива помилка |
-|---|---|
-| Зміна профілю | Некоректне ім'я або URL |
-| Зміна пароля | Неправильний поточний пароль |
-| Logout | Прострочена або відсутня сесія |
-| Logout-all | Помилка відкликання сесій |
-| Видалення акаунта | Неправильний пароль |
-| Редагування вподобань | Помилка збереження |
-| Отримання налаштувань | Відсутність запису або помилка API |
-| Очищення історії | Помилка видалення даних |
+| Операція              | Можлива помилка                      |
+| --------------------- | ------------------------------------ |
+| Зміна профілю         | Некоректне ім'я                      |
+| Керування аватаром    | Недозволений формат або розмір файлу |
+| Зміна пароля          | Неправильний поточний пароль         |
+| Logout                | Прострочена або відсутня сесія       |
+| Logout-all            | Помилка відкликання сесій            |
+| Видалення акаунта     | Неправильний пароль                  |
+| Редагування вподобань | Помилка збереження                   |
+| Отримання налаштувань | Відсутність запису або помилка API   |
+| Очищення історії      | Помилка видалення даних              |
 
 Повідомлення користувачу не повинні містити внутрішні технічні помилки сервера.
 
@@ -528,11 +575,13 @@ Backend повинен забезпечувати коректність дан�
 ### Profile
 
 - Оновлення `displayName`.
-- Оновлення `avatarUrl`.
-- Очищення `avatarUrl` через `null`.
-- Валідація некоректного URL.
 - Валідація порожнього та занадто довгого імені.
 - Заборона зміни чужого профілю.
+- Завантаження валідного аватара (JPEG, PNG, WebP).
+- Відхилення файлів недозволеного формату та розміром понад 5 MB.
+- Видалення аватара.
+- Видалення попереднього файлу після заміни аватара.
+- Очищення аватара під час видалення акаунта.
 
 ### Password
 
@@ -650,7 +699,8 @@ pnpm --filter @music-app/web build
 
 ## Phase 2 — Backend: Profile, Password, Sessions & Account
 
-- Додати `UsersController` у `UsersModule` (`PATCH /users/profile`, `GET/PATCH /users/settings`, `DELETE /users/me`) із `forwardRef(() => AuthModule)` (та `forwardRef(() => UsersModule)` в `AuthModule`).
+- Додати `UsersController` у `UsersModule` (`PATCH /users/profile`, `POST/DELETE /users/profile/avatar`, `GET/PATCH /users/settings`, `DELETE /users/me`) із `forwardRef(() => AuthModule)` (та `forwardRef(() => UsersModule)` в `AuthModule`).
+- Додати публічний `GET /users/profile/avatar/:filename` для отримання збережених аватарів.
 - Розширити `AuthModule`: `PATCH /auth/password`, `POST /auth/logout-all`, індекс сесій у Redis і перевірку `sid` у `JwtStrategy.validate()`.
 - Реалізувати очищення Redis (`session:{userId}:*`, `user:sessions:{userId}`, `player:session:{userId}`) та cookies при видаленні акаунта.
 - Додати unit-тести.
@@ -687,8 +737,9 @@ pnpm --filter @music-app/web build
 ## 10.1. Обов'язковий функціонал
 
 - [ ] Користувач може змінити `displayName`.
-- [ ] Користувач може змінити `avatarUrl`.
-- [ ] Користувач може очистити `avatarUrl`.
+- [ ] Користувач може завантажити фото аватара з галереї пристрою.
+- [ ] Користувач може замінити або видалити аватар.
+- [ ] Завантаження аватара підтримує JPEG, PNG і WebP до 5 MB.
 - [ ] Користувач може змінити пароль.
 - [ ] Під час зміни пароля перевіряється поточний пароль.
 - [ ] Користувач може редагувати музичні вподобання.
@@ -729,7 +780,6 @@ pnpm --filter @music-app/web build
 
 До поточного завдання не входять:
 
-- Завантаження аватарів у власне файлове сховище, якщо такого механізму ще немає.
 - OAuth та соціальна авторизація.
 - Двофакторна автентифікація.
 - Керування підписками та оплатою.

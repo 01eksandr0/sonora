@@ -147,15 +147,19 @@ export class PlaylistsService {
     }
 
     const playlist = await this.prisma.$transaction(async (tx) => {
+      const userSettings = await tx.userSettings.findUnique({
+        where: { userId },
+        select: { defaultPlaylistIsPublic: true },
+      })
+
       const created = await tx.playlist.create({
         data: {
           userId,
           title: data.title,
           description: data.description ?? null,
-          isPublic: data.isPublic ?? false,
+          isPublic: data.isPublic ?? userSettings?.defaultPlaylistIsPublic ?? false,
         },
       })
-
       if (track) {
         const savedTrack = await this.saveTrack(tx, track)
 

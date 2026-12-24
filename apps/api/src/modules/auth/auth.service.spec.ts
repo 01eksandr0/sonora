@@ -1,4 +1,4 @@
-import { ConflictException, UnauthorizedException } from '@nestjs/common'
+import { BadRequestException, ConflictException, UnauthorizedException } from '@nestjs/common'
 import { ConfigService } from '@nestjs/config'
 import { JwtService } from '@nestjs/jwt'
 import { Test, type TestingModule } from '@nestjs/testing'
@@ -14,6 +14,7 @@ describe('AuthService', () => {
     findByEmail: ReturnType<typeof vi.fn>
     findById: ReturnType<typeof vi.fn>
     create: ReturnType<typeof vi.fn>
+    updatePassword: ReturnType<typeof vi.fn>
     toResponseDto: ReturnType<typeof vi.fn>
   }
   let jwtServiceMock: {
@@ -24,6 +25,11 @@ describe('AuthService', () => {
     get: ReturnType<typeof vi.fn>
     set: ReturnType<typeof vi.fn>
     del: ReturnType<typeof vi.fn>
+    delMany: ReturnType<typeof vi.fn>
+    sadd: ReturnType<typeof vi.fn>
+    srem: ReturnType<typeof vi.fn>
+    smembers: ReturnType<typeof vi.fn>
+    expire: ReturnType<typeof vi.fn>
   }
   let configServiceMock: {
     get: ReturnType<typeof vi.fn>
@@ -55,6 +61,7 @@ describe('AuthService', () => {
       findByEmail: vi.fn(),
       findById: vi.fn(),
       create: vi.fn(),
+      updatePassword: vi.fn(),
       toResponseDto: vi.fn((u: UserWithProfileEntity) => ({
         id: u.id,
         email: u.email,
@@ -74,6 +81,11 @@ describe('AuthService', () => {
       get: vi.fn(),
       set: vi.fn(),
       del: vi.fn(),
+      delMany: vi.fn(),
+      sadd: vi.fn(),
+      srem: vi.fn(),
+      smembers: vi.fn(),
+      expire: vi.fn(),
     }
 
     configServiceMock = {
@@ -239,14 +251,75 @@ describe('AuthService', () => {
         tokenId: 'token-uuid-1',
       })
 
-      const result = await service.logout(
+      const result = await service.logout('valid-refresh-token', resMock as unknown as Response)
+      expect(cacheServiceMock.del).toHaveBeenCalledWith('session:user-uuid-1:token-uuid-1')
+      expect(cacheServiceMock.srem).toHaveBeenCalledWith(
+        'user:sessions:user-uuid-1',
+        'token-uuid-1',
+      )
+      expect(resMock.clearCookie).toHaveBeenCalledTimes(2)
+      expect(result.success).toBe(true)
+    })
+  })
+
+  describe('logoutAll', () => {
+    it('deletes all sessions and session index and clears cookies', async () => {
+      cacheServiceMock.smembers.mockResolvedValue(['sid-1', 'sid-2'])
+
+      const result = await service.logoutAll('user-uuid-1', resMock as unknown as Response)
+
+      expect(cacheServiceMock.delMany).toHaveBeenCalledWith([
+        'session:user-uuid-1:sid-1',
+        'session:user-uuid-1:sid-2',
+        'user:sessions:user-uuid-1',
+      ])
+      expect(resMock.clearCookie).toHaveBeenCalledTimes(2)
+      expect(result.success).toBe(true)
+    })
+  })
+
+  describe('changePassword', () => {
+    it('throws UnauthorizedException if current password is wrong', async () => {
+      usersServiceMock.findById.mockResolvedValue(mockUser)
+      vi.spyOn(service, 'verifyPassword').mockResolvedValue(false)
+
+      await expect(
+        service.changePassword('user-uuid-1', 'sid-1', 'wrong', 'newPassword123'),
+      ).rejects.toThrow(UnauthorizedException)
+    })
+
+    it('throws BadRequestException if new password equals current password', async () => {
+      usersServiceMock.findById.mockResolvedValue(mockUser)
+      vi.spyOn(service, 'verifyPassword').mockResolvedValue(true)
+
+      await expect(
+        service.changePassword('user-uuid-1', 'sid-1', 'samePass123', 'samePass123'),
+      ).rejects.toThrow(BadRequestException)
+    })
+
+    it('updates password and revokes only other sessions', async () => {
+      usersServiceMock.findById.mockResolvedValue(mockUser)
+      vi.spyOn(service, 'verifyPassword').mockResolvedValue(true)
+      vi.spyOn(service, 'hashPassword').mockResolvedValue('new-hash')
+      cacheServiceMock.smembers.mockResolvedValue(['sid-1', 'sid-2', 'sid-3'])
+
+      const result = await service.changePassword(
         'user-uuid-1',
-        'valid-refresh-token',
-        resMock as unknown as Response,
+        'sid-1',
+        'oldPass123',
+        'newPass123',
       )
 
-      expect(cacheServiceMock.del).toHaveBeenCalledWith('session:user-uuid-1:token-uuid-1')
-      expect(resMock.clearCookie).toHaveBeenCalledTimes(2)
+      expect(usersServiceMock.updatePassword).toHaveBeenCalledWith('user-uuid-1', 'new-hash')
+      expect(cacheServiceMock.delMany).toHaveBeenCalledWith([
+        'session:user-uuid-1:sid-2',
+        'session:user-uuid-1:sid-3',
+      ])
+      expect(cacheServiceMock.srem).toHaveBeenCalledWith(
+        'user:sessions:user-uuid-1',
+        'sid-2',
+        'sid-3',
+      )
       expect(result.success).toBe(true)
     })
   })

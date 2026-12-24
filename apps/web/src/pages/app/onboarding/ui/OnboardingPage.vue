@@ -1,12 +1,18 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
-import { useRouter } from 'vue-router'
+import { useRoute, useRouter } from 'vue-router'
+import { useQueryClient } from '@tanstack/vue-query'
 import { api } from '@/shared/api/client'
+import { queryKeys } from '@/shared/api/query-keys'
 import { useSessionStore } from '@/features/auth'
 import { ROUTE_NAMES } from '@/app/router/routes'
 
+const route = useRoute()
 const router = useRouter()
+const queryClient = useQueryClient()
 const sessionStore = useSessionStore()
+
+const isEditMode = computed(() => route.query.mode === 'edit')
 
 const genres = ref<string[]>([])
 const artists = ref<string[]>([])
@@ -111,7 +117,12 @@ async function finishOnboarding() {
       sessionStore.user.onboardingCompleted = true
     }
 
-    await router.push({ name: ROUTE_NAMES.home })
+    await Promise.all([
+      queryClient.invalidateQueries({ queryKey: queryKeys.onboarding.preferences }),
+      queryClient.invalidateQueries({ queryKey: queryKeys.recommendations.collection }),
+    ])
+
+    await router.push({ name: isEditMode.value ? ROUTE_NAMES.settings : ROUTE_NAMES.home })
   } catch {
     errorMessage.value = 'Could not save your preferences. Please try again.'
   } finally {
@@ -121,10 +132,23 @@ async function finishOnboarding() {
 
 onMounted(async () => {
   try {
-    const options = await api.onboarding.getOptions()
-    genres.value = options.genres
-    artists.value = options.artists
-    moods.value = options.moods
+    if (isEditMode.value) {
+      const [options, preferences] = await Promise.all([
+        api.onboarding.getOptions(),
+        api.onboarding.getPreferences(),
+      ])
+      genres.value = options.genres
+      artists.value = options.artists
+      moods.value = options.moods
+      selectedGenres.value = [...preferences.genres]
+      selectedArtists.value = [...preferences.artists]
+      selectedMoods.value = [...preferences.moods]
+    } else {
+      const options = await api.onboarding.getOptions()
+      genres.value = options.genres
+      artists.value = options.artists
+      moods.value = options.moods
+    }
   } catch {
     errorMessage.value = 'Could not load onboarding options. Please refresh the page.'
   } finally {
@@ -202,7 +226,7 @@ onMounted(async () => {
             :disabled="selectedMoods.length === 0 || isSubmitting"
             @click="finishOnboarding"
           >
-            {{ isSubmitting ? 'Saving...' : 'Start listening' }}
+            {{ isSubmitting ? 'Saving...' : isEditMode ? 'Save preferences' : 'Start listening' }}
             <span v-if="!isSubmitting" aria-hidden="true">→</span>
           </button>
         </footer>

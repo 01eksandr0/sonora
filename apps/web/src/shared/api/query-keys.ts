@@ -1,6 +1,12 @@
 export const queryKeys = {
   health: ['health'] as const,
   currentUser: ['current-user'] as const,
+  users: {
+    settings: ['users', 'settings'] as const,
+  },
+  onboarding: {
+    preferences: ['onboarding', 'preferences'] as const,
+  },
   catalog: {
     search: (query: string, limit: number, offset: number) =>
       ['catalog', 'search', query, limit, offset] as const,

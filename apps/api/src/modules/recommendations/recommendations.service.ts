@@ -1,6 +1,6 @@
 import { Injectable, HttpException, HttpStatus, Logger } from '@nestjs/common'
 import { randomUUID } from 'node:crypto'
-import type { RecommendationCollectionResponse } from '@music-app/shared-types'
+import type { RecommendationCollectionResponse, TrackSummary } from '@music-app/shared-types'
 import { Prisma } from '../../generated/prisma/browser.js'
 import { PrismaService } from '../../infrastructure/database/prisma.service.js'
 import { CatalogService } from '../catalog/catalog.service.js'
@@ -20,6 +20,20 @@ export class RecommendationsService {
     private readonly catalogService: CatalogService,
   ) {}
 
+  private async filterExplicitTracks(
+    userId: string,
+    tracks: TrackSummary[],
+  ): Promise<TrackSummary[]> {
+    const settings = await this.prisma.userSettings.findUnique({
+      where: { userId },
+      select: { hideExplicitTracks: true },
+    })
+
+    if (!settings?.hideExplicitTracks) return tracks
+
+    return tracks.filter((track) => !track.explicit)
+  }
+
   async getCollection(userId: string): Promise<RecommendationCollectionResponse> {
     const now = new Date()
 
@@ -33,7 +47,7 @@ export class RecommendationsService {
 
       if (parsedTracks.success) {
         return {
-          tracks: parsedTracks.data,
+          tracks: await this.filterExplicitTracks(userId, parsedTracks.data),
           refreshedAt: existingCollection.refreshedAt?.toISOString() ?? null,
           nextRefreshAt: existingCollection.nextRefreshAt.toISOString(),
         }
@@ -214,7 +228,10 @@ export class RecommendationsService {
     })
 
     if (claim.type === 'cached') {
-      return claim.response
+      return {
+        ...claim.response,
+        tracks: await this.filterExplicitTracks(userId, claim.response.tracks),
+      }
     }
 
     if (claim.type === 'locked') {
@@ -310,7 +327,7 @@ export class RecommendationsService {
       }
 
       return {
-        tracks,
+        tracks: await this.filterExplicitTracks(userId, tracks),
         refreshedAt: refreshedAt.toISOString(),
         nextRefreshAt: nextRefreshAt.toISOString(),
       }
@@ -340,7 +357,7 @@ export class RecommendationsService {
 
         if (parsedTracks.success && staleCollection.refreshedAt) {
           return {
-            tracks: parsedTracks.data,
+            tracks: await this.filterExplicitTracks(userId, parsedTracks.data),
             refreshedAt: staleCollection.refreshedAt.toISOString(),
             nextRefreshAt: staleCollection.nextRefreshAt?.toISOString() ?? null,
           }

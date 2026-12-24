@@ -5,10 +5,12 @@ import { IconX } from '@tabler/icons-vue'
 import { usePlaylistModalStore } from '../model/playlist-modal.store'
 import { useCreatePlaylistMutation } from '../model/use-create-playlist.mutation'
 import { useUpdatePlaylistMutation } from '../model/use-update-playlist.mutation'
+import { useUserSettingsQuery } from '@/entities/user'
 
 const modalStore = usePlaylistModalStore()
 const createPlaylistMutation = useCreatePlaylistMutation()
 const updatePlaylistMutation = useUpdatePlaylistMutation()
+const userSettingsQuery = useUserSettingsQuery()
 
 const isOpen = computed(() => modalStore.isCreateDialogOpen)
 const isEditing = computed(() => modalStore.editingPlaylist !== null)
@@ -26,9 +28,11 @@ watch(
   () => [modalStore.isCreateDialogOpen, modalStore.editingPlaylist] as const,
   ([open, playlist]) => {
     if (!open) return
+
     title.value = playlist?.title ?? ''
     description.value = playlist?.description ?? ''
-    isPublic.value = playlist?.isPublic ?? false
+    isPublic.value =
+      playlist?.isPublic ?? userSettingsQuery.data.value?.defaultPlaylistIsPublic ?? false
     errorMessage.value = ''
   },
 )

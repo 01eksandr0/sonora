@@ -3,6 +3,7 @@ import { computed } from 'vue'
 import type { TrackSummary } from '@music-app/shared-types'
 import { IconMusic } from '@tabler/icons-vue'
 import { TrackRow } from '@/entities/track'
+import { useUserSettingsQuery } from '@/entities/user'
 import { useFavoriteStatusQuery } from '@/features/library'
 import { usePlayerStore } from '@/features/player'
 import { TrackMenu } from '@/widgets/track-menu'
@@ -19,8 +20,14 @@ defineEmits<{
 }>()
 
 const playerStore = usePlayerStore()
+const userSettingsQuery = useUserSettingsQuery()
+const visibleTracks = computed(() =>
+  userSettingsQuery.data.value?.hideExplicitTracks
+    ? props.tracks.filter((track) => !track.explicit)
+    : props.tracks,
+)
 const favoriteStatusQuery = useFavoriteStatusQuery(() =>
-  props.tracks.map((track) => track.providerId),
+  visibleTracks.value.map((track) => track.providerId),
 )
 const favoriteStatus = computed(() => favoriteStatusQuery.data.value ?? {})
 
@@ -36,7 +43,7 @@ function handleTrackClick(track: TrackSummary) {
         <p class="eyebrow">UPDATED EVERY WEEK</p>
         <h2>This week for you</h2>
       </div>
-      <span v-if="tracks.length">{{ tracks.length }} songs</span>
+      <span v-if="visibleTracks.length">{{ visibleTracks.length }} songs</span>
     </div>
 
     <p v-if="loading || refreshing" class="message">Finding songs from your favorite artists…</p>
@@ -44,14 +51,14 @@ function handleTrackClick(track: TrackSummary) {
       <p>Couldn't load your collection.</p>
       <button type="button" @click="$emit('retry')">Try again</button>
     </div>
-    <p v-else-if="!tracks.length" class="message">
+    <p v-else-if="!visibleTracks.length" class="message">
       <IconMusic :size="20" />
       Your collection will appear here when it's ready.
     </p>
 
     <div v-else class="track-list">
       <TrackRow
-        v-for="(track, index) in tracks"
+        v-for="(track, index) in visibleTracks"
         :key="track.providerId"
         :track="track"
         :index="index"
@@ -62,8 +69,8 @@ function handleTrackClick(track: TrackSummary) {
         </template>
       </TrackRow>
 
-      <p v-if="tracks.length < 50" class="collection-note">
-        Showing {{ tracks.length }} of 50 available songs.
+      <p v-if="visibleTracks.length < 50" class="collection-note">
+        Showing {{ visibleTracks.length }} of 50 available songs.
       </p>
     </div>
   </section>
