@@ -48,7 +48,11 @@ services:
   api:
     build: { context: ., dockerfile: apps/api/Dockerfile, target: runtime }
     restart: unless-stopped
-    environment: *api-env
+    environment:
+      <<: *api-env
+      UPLOADS_DIR: /app/uploads
+    volumes:
+      - uploads_data:/app/uploads
     depends_on:
       migrate: { condition: service_completed_successfully }
       redis: { condition: service_healthy }
@@ -70,3 +74,4 @@ volumes:
   postgres_data:
   redis_data:
   caddy_data:
+  uploads_data:

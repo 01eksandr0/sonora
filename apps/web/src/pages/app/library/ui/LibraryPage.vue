@@ -8,6 +8,7 @@ import { AlbumCard } from '@/entities/album'
 import { ArtistCard } from '@/entities/artist'
 import { PlaylistCard } from '@/entities/playlist'
 import { TrackRow } from '@/entities/track'
+import { useUserSettingsQuery } from '@/entities/user'
 import {
   useFavoriteAlbumsQuery,
   useFavoriteArtistsQuery,
@@ -68,9 +69,13 @@ const favoriteAlbumsQuery = useFavoriteAlbumsQuery()
 const favoriteAlbums = computed(() => favoriteAlbumsQuery.data.value?.items ?? [])
 
 const favoritesQuery = useInfiniteFavoritesQuery(50)
-const favorites = computed(
-  () => favoritesQuery.data.value?.pages.flatMap((page) => page.items) ?? [],
-)
+const userSettingsQuery = useUserSettingsQuery()
+const favorites = computed(() => {
+  const items = favoritesQuery.data.value?.pages.flatMap((page) => page.items) ?? []
+  return userSettingsQuery.data.value?.hideExplicitTracks
+    ? items.filter((track) => !track.explicit)
+    : items
+})
 const totalFavorites = computed(
   () => favoritesQuery.data.value?.pages[0]?.pagination.total ?? favorites.value.length,
 )

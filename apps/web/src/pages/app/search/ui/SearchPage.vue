@@ -4,6 +4,7 @@ import { useRoute, useRouter } from 'vue-router'
 import { refDebounced } from '@vueuse/core'
 import { IconChevronRight, IconSearch, IconX } from '@tabler/icons-vue'
 import type { TrackSummary } from '@music-app/shared-types'
+import { useUserSettingsQuery } from '@/entities/user'
 import { useCatalogSearch } from '@/features/catalog/model/use-catalog-search.query'
 import { useSessionStore } from '@/features/auth'
 import { usePlayerStore } from '@/features/player'
@@ -20,6 +21,7 @@ const activeTab = ref<'all' | 'tracks' | 'artists' | 'albums' | 'playlists'>('al
 const debouncedQuery = refDebounced(searchQuery, 300)
 
 const { data: searchResults, isFetching, isError, refetch } = useCatalogSearch(debouncedQuery)
+const userSettingsQuery = useUserSettingsQuery()
 
 onMounted(() => {
   const initialQuery = route.query.q
@@ -40,7 +42,12 @@ watch(debouncedQuery, (newQuery) => {
   }
 })
 
-const tracksList = computed(() => searchResults.value?.tracks?.items ?? [])
+const tracksList = computed(() => {
+  const items = searchResults.value?.tracks?.items ?? []
+  return userSettingsQuery.data.value?.hideExplicitTracks
+    ? items.filter((track) => !track.explicit)
+    : items
+})
 const totalTracks = computed(() => searchResults.value?.tracks?.pagination?.total ?? 0)
 
 const artistsList = computed(() => searchResults.value?.artists?.items ?? [])

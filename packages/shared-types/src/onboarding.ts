@@ -9,3 +9,9 @@ export interface CompleteOnboardingRequest {
   artists: string[]
   moods: string[]
 }
+
+export interface OnboardingPreferencesResponse {
+  genres: string[]
+  artists: string[]
+  moods: string[]
+}

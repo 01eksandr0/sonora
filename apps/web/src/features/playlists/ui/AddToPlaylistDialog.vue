@@ -6,6 +6,7 @@ import { usePlaylistModalStore } from '../model/playlist-modal.store'
 import { usePlaylistsQuery } from '../model/use-playlists.query'
 import { useAddPlaylistTrackMutation } from '../model/use-add-playlist-track.mutation'
 import { useCreatePlaylistMutation } from '../model/use-create-playlist.mutation'
+import { useUserSettingsQuery } from '@/entities/user'
 
 const modalStore = usePlaylistModalStore()
 const targetTrack = computed(() => modalStore.addTrackTarget)
@@ -13,6 +14,7 @@ const targetTrack = computed(() => modalStore.addTrackTarget)
 const playlistsQuery = usePlaylistsQuery(() => targetTrack.value?.providerId)
 const addTrackMutation = useAddPlaylistTrackMutation()
 const createPlaylistMutation = useCreatePlaylistMutation()
+const userSettingsQuery = useUserSettingsQuery()
 
 const isCreatingNew = ref(false)
 const newTitle = ref('')
@@ -25,11 +27,10 @@ watch(targetTrack, () => {
   isCreatingNew.value = false
   newTitle.value = ''
   newDescription.value = ''
-  newIsPublic.value = false
+  newIsPublic.value = userSettingsQuery.data.value?.defaultPlaylistIsPublic ?? false
   pendingPlaylistId.value = null
   errorMessage.value = ''
 })
-
 onKeyStroke('Escape', (event) => {
   if (!targetTrack.value) return
   event.preventDefault()

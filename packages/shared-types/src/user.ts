@@ -34,3 +34,30 @@ export interface LoginRequest {
   email: string
   password: string
 }
+
+export interface UpdateProfileRequest {
+  displayName?: string
+}
+
+export interface ChangePasswordRequest {
+  currentPassword: string
+  newPassword: string
+}
+
+export interface DeleteAccountRequest {
+  password: string
+}
+
+export interface UserSettings {
+  defaultPlaylistIsPublic: boolean
+  autoplaySimilarTracks: boolean
+  hideExplicitTracks: boolean
+  createdAt: string
+  updatedAt: string
+}
+
+export interface UpdateUserSettingsRequest {
+  defaultPlaylistIsPublic?: boolean
+  autoplaySimilarTracks?: boolean
+  hideExplicitTracks?: boolean
+}

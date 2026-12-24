@@ -1,5 +1,10 @@
 import { randomUUID } from 'node:crypto'
-import { ConflictException, Injectable, UnauthorizedException } from '@nestjs/common'
+import {
+  BadRequestException,
+  ConflictException,
+  Injectable,
+  UnauthorizedException,
+} from '@nestjs/common'
 import { ConfigService } from '@nestjs/config'
 import { JwtService } from '@nestjs/jwt'
 import type { AuthResponse } from '@music-app/shared-types'
@@ -19,9 +24,14 @@ export interface RefreshTokenPayload {
 
 function parseTtlToSeconds(ttl: string, defaultSeconds: number): number {
   const match = ttl.match(/^(\d+)([smhd])$/)
-  if (!match) return defaultSeconds
+
+  if (!match) {
+    return defaultSeconds
+  }
+
   const value = parseInt(match[1]!, 10)
   const unit = match[2]
+
   switch (unit) {
     case 's':
       return value
@@ -52,11 +62,21 @@ export class AuthService {
     private readonly config: ConfigService<Env, true>,
     private readonly cache: CacheService,
   ) {
-    this.accessSecret = this.config.get('JWT_ACCESS_SECRET', { infer: true })
-    this.accessTtl = this.config.get('JWT_ACCESS_TTL', { infer: true })
-    this.refreshSecret = this.config.get('JWT_REFRESH_SECRET', { infer: true })
-    this.refreshTtl = this.config.get('JWT_REFRESH_TTL', { infer: true })
-    this.cookieSecure = this.config.get('COOKIE_SECURE', { infer: true })
+    this.accessSecret = this.config.get('JWT_ACCESS_SECRET', {
+      infer: true,
+    })
+    this.accessTtl = this.config.get('JWT_ACCESS_TTL', {
+      infer: true,
+    })
+    this.refreshSecret = this.config.get('JWT_REFRESH_SECRET', {
+      infer: true,
+    })
+    this.refreshTtl = this.config.get('JWT_REFRESH_TTL', {
+      infer: true,
+    })
+    this.cookieSecure = this.config.get('COOKIE_SECURE', {
+      infer: true,
+    })
 
     this.accessTtlSeconds = parseTtlToSeconds(this.accessTtl, 15 * 60)
     this.refreshTtlSeconds = parseTtlToSeconds(this.refreshTtl, 30 * 24 * 3600)
@@ -78,13 +98,15 @@ export class AuthService {
     return `session:${userId}:${tokenId}`
   }
 
-  private async generateTokens(
-    user: UserWithProfileEntity,
-  ): Promise<{ accessToken: string; refreshToken: string; tokenId: string }> {
+  private async generateTokens(user: UserWithProfileEntity): Promise<{
+    accessToken: string
+    refreshToken: string
+    tokenId: string
+  }> {
     const tokenId = randomUUID()
 
     const accessToken = await this.jwtService.signAsync(
-      { sub: user.id, email: user.email },
+      { sub: user.id, email: user.email, sid: tokenId },
       {
         secret: this.accessSecret,
         expiresIn: this.accessTtlSeconds,
@@ -101,9 +123,18 @@ export class AuthService {
 
     await this.cache.set(
       this.sessionKey(user.id, tokenId),
-      { userId: user.id, tokenId, createdAt: new Date().toISOString() },
+      {
+        userId: user.id,
+        tokenId,
+        createdAt: new Date().toISOString(),
+      },
       this.refreshTtlSeconds,
     )
+
+    const sessionsKey = `user:sessions:${user.id}`
+
+    await this.cache.sadd(sessionsKey, tokenId)
+    await this.cache.expire(sessionsKey, this.refreshTtlSeconds)
 
     return { accessToken, refreshToken, tokenId }
   }
@@ -144,11 +175,13 @@ export class AuthService {
 
   async register(dto: RegisterDto, res: Response): Promise<AuthResponse> {
     const existing = await this.usersService.findByEmail(dto.email)
+
     if (existing) {
       throw new ConflictException('Email is already registered')
     }
 
     const passwordHash = await this.hashPassword(dto.password)
+
     const user = await this.usersService.create({
       email: dto.email,
       passwordHash,
@@ -156,6 +189,7 @@ export class AuthService {
     })
 
     const { accessToken, refreshToken } = await this.generateTokens(user)
+
     this.setAuthCookies(res, accessToken, refreshToken)
 
     return {
@@ -166,16 +200,19 @@ export class AuthService {
 
   async login(dto: LoginDto, res: Response): Promise<AuthResponse> {
     const user = await this.usersService.findByEmail(dto.email)
+
     if (!user) {
       throw new UnauthorizedException('Invalid email or password')
     }
 
     const isMatch = await this.verifyPassword(user.passwordHash, dto.password)
+
     if (!isMatch) {
       throw new UnauthorizedException('Invalid email or password')
     }
 
     const { accessToken, refreshToken } = await this.generateTokens(user)
+
     this.setAuthCookies(res, accessToken, refreshToken)
 
     return {
@@ -190,6 +227,7 @@ export class AuthService {
     }
 
     let payload: RefreshTokenPayload
+
     try {
       payload = await this.jwtService.verifyAsync<RefreshTokenPayload>(refreshToken, {
         secret: this.refreshSecret,
@@ -199,19 +237,23 @@ export class AuthService {
     }
 
     const session = await this.cache.get(this.sessionKey(payload.sub, payload.tokenId))
+
     if (!session) {
       throw new UnauthorizedException('Session expired or revoked')
     }
 
-    // Revoke old session (refresh token rotation)
+    // Revoke old session (refresh token rotation).
     await this.cache.del(this.sessionKey(payload.sub, payload.tokenId))
+    await this.cache.srem(`user:sessions:${payload.sub}`, payload.tokenId)
 
     const user = await this.usersService.findById(payload.sub)
+
     if (!user) {
       throw new UnauthorizedException('User no longer exists')
     }
 
     const { accessToken, refreshToken: nextRefreshToken } = await this.generateTokens(user)
+
     this.setAuthCookies(res, accessToken, nextRefreshToken)
 
     return {
@@ -220,26 +262,81 @@ export class AuthService {
     }
   }
 
-  async logout(
-    userId: string | undefined,
-    refreshToken: string | undefined,
-    res: Response,
-  ): Promise<{ success: boolean }> {
+  async logout(refreshToken: string | undefined, res: Response): Promise<{ success: boolean }> {
     if (refreshToken) {
       try {
         const payload = await this.jwtService.verifyAsync<RefreshTokenPayload>(refreshToken, {
           secret: this.refreshSecret,
           ignoreExpiration: true,
         })
+
         if (payload?.sub && payload?.tokenId) {
           await this.cache.del(this.sessionKey(payload.sub, payload.tokenId))
+
+          await this.cache.srem(`user:sessions:${payload.sub}`, payload.tokenId)
         }
       } catch {
-        // Even if token verification fails, we still clear cookies
+        // Even if token verification fails, we still clear cookies.
       }
     }
 
     this.clearAuthCookies(res)
+
+    return { success: true }
+  }
+
+  async changePassword(
+    userId: string,
+    currentSid: string,
+    currentPassword: string,
+    newPassword: string,
+  ): Promise<{ success: boolean }> {
+    const user = await this.usersService.findById(userId)
+
+    if (!user) {
+      throw new UnauthorizedException('User no longer exists')
+    }
+
+    const isValid = await this.verifyPassword(user.passwordHash, currentPassword)
+
+    if (!isValid) {
+      throw new UnauthorizedException('Current password is incorrect')
+    }
+
+    if (newPassword === currentPassword) {
+      throw new BadRequestException('New password must be different from current password')
+    }
+
+    const passwordHash = await this.hashPassword(newPassword)
+
+    await this.usersService.updatePassword(userId, passwordHash)
+
+    const sessionsKey = `user:sessions:${userId}`
+    const tokenIds = await this.cache.smembers(sessionsKey)
+
+    const otherTokenIds = tokenIds.filter((tokenId) => tokenId !== currentSid)
+
+    const otherSessionKeys = otherTokenIds.map((tokenId) => this.sessionKey(userId, tokenId))
+
+    await this.cache.delMany(otherSessionKeys)
+
+    if (otherTokenIds.length > 0) {
+      await this.cache.srem(sessionsKey, ...otherTokenIds)
+    }
+
+    return { success: true }
+  }
+
+  async logoutAll(userId: string, res: Response): Promise<{ success: boolean }> {
+    const sessionsKey = `user:sessions:${userId}`
+    const tokenIds = await this.cache.smembers(sessionsKey)
+
+    const sessionKeys = tokenIds.map((tokenId) => this.sessionKey(userId, tokenId))
+
+    await this.cache.delMany([...sessionKeys, sessionsKey])
+
+    this.clearAuthCookies(res)
+
     return { success: true }
   }
 }

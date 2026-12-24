@@ -31,6 +31,8 @@ const userName = computed(() => {
   return session.user?.profile?.displayName || session.user?.email?.split('@')[0] || 'Alex K.'
 })
 
+const avatarUrl = computed(() => session.user?.profile?.avatarUrl ?? null)
+
 const userInitials = computed(() => {
   const name = userName.value.trim()
   const parts = name.split(/\s+/)
@@ -79,7 +81,8 @@ function onQuickSearch() {
         <IconBell :size="19" />
       </button>
       <RouterLink :to="{ name: ROUTE_NAMES.profile }" class="avatar avatar-top">
-        {{ userInitials }}
+        <img v-if="avatarUrl" :src="avatarUrl" :alt="userName" class="avatar-img" />
+        <template v-else>{{ userInitials }}</template>
       </RouterLink>
     </div>
   </header>
@@ -173,9 +176,16 @@ function onQuickSearch() {
   font-size: 10px;
   font-weight: 700;
   height: 30px;
+  overflow: hidden;
   place-items: center;
   text-decoration: none;
   width: 30px;
+}
+
+.avatar-img {
+  height: 100%;
+  object-fit: cover;
+  width: 100%;
 }
 
 .avatar-top {

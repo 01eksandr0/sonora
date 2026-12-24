@@ -40,6 +40,7 @@ model User {
   favoriteAlbums           FavoriteAlbum[]
   listeningHistory         ListeningHistory[]
   playlists                Playlist[]
+  userSettings             UserSettings?
 
   @@map("users")
 }
@@ -55,6 +56,20 @@ model UserProfile {
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@map("user_profiles")
+}
+
+model UserSettings {
+  id                      String   @id @default(uuid())
+  userId                  String   @unique @map("user_id")
+  defaultPlaylistIsPublic Boolean  @default(false) @map("default_playlist_is_public")
+  autoplaySimilarTracks   Boolean  @default(true) @map("autoplay_similar_tracks")
+  hideExplicitTracks      Boolean  @default(false) @map("hide_explicit_tracks")
+  createdAt               DateTime @default(now()) @map("created_at")
+  updatedAt               DateTime @updatedAt @map("updated_at")
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@map("user_settings")
 }
 
 model TasteProfile {

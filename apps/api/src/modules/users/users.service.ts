@@ -1,13 +1,22 @@
 import { Injectable } from '@nestjs/common'
-import type { UserWithProfile } from '@music-app/shared-types'
+import type {
+  UpdateProfileRequest,
+  UserSettings,
+  UpdateUserSettingsRequest,
+  UserWithProfile,
+} from '@music-app/shared-types'
 import { PrismaService } from '../../infrastructure/database/prisma.service.js'
 import type { User, UserProfile } from '../../generated/prisma/client.js'
+import { CacheService } from '../../infrastructure/cache/cache.service.js'
 
 export type UserWithProfileEntity = User & { profile: UserProfile | null }
 
 @Injectable()
 export class UsersService {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly cache: CacheService,
+  ) {}
 
   async findByEmail(email: string): Promise<UserWithProfileEntity | null> {
     return this.prisma.user.findUnique({
@@ -66,5 +75,101 @@ export class UsersService {
           }
         : null,
     }
+  }
+  async updatePassword(userId: string, passwordHash: string): Promise<void> {
+    await this.prisma.user.update({
+      where: { id: userId },
+      data: { passwordHash },
+    })
+  }
+
+  async updateProfile(userId: string, data: UpdateProfileRequest): Promise<UserWithProfileEntity> {
+    const displayName = data.displayName?.trim() || null
+
+    return this.prisma.user.update({
+      where: { id: userId },
+      data: {
+        profile: {
+          upsert: {
+            create: {
+              displayName,
+              avatarUrl: null,
+            },
+            update: {
+              displayName,
+            },
+          },
+        },
+      },
+      include: { profile: true },
+    })
+  }
+
+  async updateAvatar(userId: string, avatarUrl: string | null): Promise<UserWithProfileEntity> {
+    return this.prisma.user.update({
+      where: { id: userId },
+      data: {
+        profile: {
+          upsert: {
+            create: {
+              avatarUrl,
+            },
+            update: {
+              avatarUrl,
+            },
+          },
+        },
+      },
+      include: { profile: true },
+    })
+  }
+
+  async getSettings(userId: string): Promise<UserSettings> {
+    const settings = await this.prisma.userSettings.upsert({
+      where: { userId },
+      create: { userId },
+      update: {},
+    })
+
+    return {
+      defaultPlaylistIsPublic: settings.defaultPlaylistIsPublic,
+      autoplaySimilarTracks: settings.autoplaySimilarTracks,
+      hideExplicitTracks: settings.hideExplicitTracks,
+      createdAt: settings.createdAt.toISOString(),
+      updatedAt: settings.updatedAt.toISOString(),
+    }
+  }
+
+  async updateSettings(userId: string, data: UpdateUserSettingsRequest): Promise<UserSettings> {
+    const settings = await this.prisma.userSettings.upsert({
+      where: { userId },
+      create: {
+        userId,
+        ...data,
+      },
+      update: data,
+    })
+
+    return {
+      defaultPlaylistIsPublic: settings.defaultPlaylistIsPublic,
+      autoplaySimilarTracks: settings.autoplaySimilarTracks,
+      hideExplicitTracks: settings.hideExplicitTracks,
+      createdAt: settings.createdAt.toISOString(),
+      updatedAt: settings.updatedAt.toISOString(),
+    }
+  }
+  async deleteAccount(userId: string): Promise<void> {
+    const sessionsKey = `user:sessions:${userId}`
+    const tokenIds = await this.cache.smembers(sessionsKey)
+
+    await this.prisma.$transaction(async (tx) => {
+      await tx.user.delete({
+        where: { id: userId },
+      })
+    })
+
+    const sessionKeys = tokenIds.map((tokenId) => `session:${userId}:${tokenId}`)
+
+    await this.cache.delMany([...sessionKeys, sessionsKey, `player:session:${userId}`])
   }
 }

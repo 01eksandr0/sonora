@@ -6,10 +6,14 @@ import type {
   ReorderPlaylistTracksRequest,
   UpdatePlaylistRequest,
   AuthResponse,
+  ChangePasswordRequest,
   CompleteOnboardingRequest,
+  DeleteAccountRequest,
   LoginRequest,
   OnboardingOptionsResponse,
+  OnboardingPreferencesResponse,
   RegisterRequest,
+  UpdateProfileRequest,
   RecommendationCollectionResponse,
   FavoriteAlbumSummary,
   FavoriteArtistSummary,
@@ -30,6 +34,8 @@ import type {
   SearchResult,
   TrackDetails,
   TrackSummary,
+  UserSettings,
+  UpdateUserSettingsRequest,
 } from '@music-app/shared-types'
 import { ApiError, HttpClient, type HttpClientOptions } from './http.js'
 
@@ -54,13 +60,41 @@ export function createApiClient(options: HttpClientOptions) {
       register: (body: RegisterRequest) => http.post<AuthResponse>('/auth/register', { body }),
       login: (body: LoginRequest) => http.post<AuthResponse>('/auth/login', { body }),
       logout: () => http.post<{ success: boolean }>('/auth/logout'),
+      logoutAll: () => http.post<{ success: boolean }>('/auth/logout-all'),
+      changePassword: (body: ChangePasswordRequest) =>
+        http.patch<{ success: boolean }>('/auth/password', { body }),
       refresh: () => http.post<AuthResponse>('/auth/refresh'),
       me: () => http.get<UserWithProfile>('/auth/me'),
     },
+    users: {
+      updateProfile: (body: UpdateProfileRequest) =>
+        http.patch<UserWithProfile>('/users/profile', { body }),
+
+      uploadAvatar: (file: File) => {
+        const formData = new FormData()
+        formData.append('file', file)
+
+        return http.post<UserWithProfile>('/users/profile/avatar', {
+          body: formData,
+        })
+      },
+
+      deleteAvatar: () => http.delete<UserWithProfile>('/users/profile/avatar'),
+
+      getSettings: () => http.get<UserSettings>('/users/settings'),
+      updateSettings: (body: UpdateUserSettingsRequest) =>
+        http.patch<UserSettings>('/users/settings', { body }),
+      deleteMe: (body: DeleteAccountRequest) =>
+        http.delete<{ success: boolean }>('/users/me', { body }),
+    },
     onboarding: {
       getOptions: () => http.get<OnboardingOptionsResponse>('/onboarding/options'),
+      getPreferences: () => http.get<OnboardingPreferencesResponse>('/onboarding/preferences'),
       complete: (body: CompleteOnboardingRequest) =>
         http.post<{ success: boolean }>('/onboarding', { body }),
+    },
+    history: {
+      clear: () => http.delete<{ success: boolean }>('/history'),
     },
     catalog: {
       search: (params: { q: string; limit?: number; offset?: number }) =>

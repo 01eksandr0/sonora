@@ -57,6 +57,9 @@ describe('PlayerService', () => {
       recommendationCollection: {
         findUnique: vi.fn().mockResolvedValue(null),
       },
+      userSettings: {
+        findUnique: vi.fn().mockResolvedValue(null),
+      },
     },
   })
 
@@ -126,6 +129,65 @@ describe('PlayerService', () => {
     expect(state.history).toHaveLength(1)
     expect(state.history[0]?.providerId).toBe('100')
     expect(state.queue).toHaveLength(0)
+  })
+
+  it('skips explicit tracks in queue when hideExplicitTracks is enabled', async () => {
+    const explicitTrack = {
+      ...mockTrack,
+      providerId: '102',
+      explicit: true,
+    }
+
+    const trackC = { ...mockTrack, providerId: '103' }
+    const trackD = { ...mockTrack, providerId: '104' }
+
+    prisma.userSettings.findUnique.mockResolvedValue({
+      hideExplicitTracks: true,
+      autoplaySimilarTracks: true,
+    })
+
+    cacheService.get.mockResolvedValue({
+      userId: 'user-1',
+      currentTrack: mockTrack,
+      isPlaying: true,
+      progressMs: 5000,
+      volume: 70,
+      updatedAt: Date.now(),
+      history: [],
+      queue: [explicitTrack, mockNextTrack, trackC, trackD],
+    })
+
+    catalogService.getFreshTrack.mockResolvedValue(mockNextTrack)
+
+    const state = await playerService.next('user-1')
+
+    expect(state.currentTrack?.providerId).toBe('101')
+    expect(state.queue.map((track) => track.providerId)).toEqual(['103', '104'])
+    expect(catalogService.getFreshTrack).toHaveBeenCalledWith('101')
+  })
+
+  it('rebuilds queue without double-fetching when autoplaySimilarTracks is disabled', async () => {
+    prisma.userSettings.findUnique.mockResolvedValue({
+      hideExplicitTracks: false,
+      autoplaySimilarTracks: false,
+    })
+    cacheService.get.mockResolvedValue({
+      userId: 'user-1',
+      currentTrack: mockTrack,
+      isPlaying: true,
+      progressMs: 5000,
+      volume: 70,
+      updatedAt: Date.now(),
+      history: [],
+      queue: [mockNextTrack],
+    })
+    playerQueueService.getUpcomingCandidates.mockResolvedValue([])
+
+    const state = await playerService.next('user-1')
+
+    expect(playerQueueService.getUpcomingCandidates).toHaveBeenCalledTimes(1)
+    expect(state.currentTrack).toBeNull()
+    expect(state.isPlaying).toBe(false)
   })
 
   it('restarts track on previous if played more than 3 seconds', async () => {

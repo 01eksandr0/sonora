@@ -51,11 +51,12 @@ export function registerGuards(router: Router) {
       return { name: ROUTE_NAMES.onboarding }
     }
 
-    // 5. If onboarding is already completed, prevent re-entering onboarding page
+    // 5. If onboarding is already completed, prevent re-entering onboarding page except in edit mode
     if (
       to.name === ROUTE_NAMES.onboarding &&
       session.isAuthenticated &&
-      session.onboardingCompleted
+      session.onboardingCompleted &&
+      to.query.mode !== 'edit'
     ) {
       return { name: ROUTE_NAMES.home }
     }

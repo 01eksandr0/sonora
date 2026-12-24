@@ -364,6 +364,28 @@ export const usePlayerStore = defineStore('player', () => {
     }
   }
 
+  function reset() {
+    switchSeq++
+    if (typeof audio.pause === 'function') {
+      audio.pause()
+      audio.src = ''
+    }
+    currentTrack.value = null
+    isPlaying.value = false
+    currentTime.value = 0
+    duration.value = 30
+    isLiked.value = false
+    history.value = []
+    queue.value = []
+    context.value = null
+    isBuffering.value = false
+    isExpanded.value = false
+    initialized = false
+    startedReportedFor = null
+    tenSecReportedFor = null
+    playbackId = Promise.resolve(null)
+  }
+
   return {
     currentTrack,
     isPlaying,
@@ -391,5 +413,6 @@ export const usePlayerStore = defineStore('player', () => {
     setVolume,
     toggleMute,
     toggleLike,
+    reset,
   }
 })

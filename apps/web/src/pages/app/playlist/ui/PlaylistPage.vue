@@ -17,6 +17,7 @@ import {
 } from '@tabler/icons-vue'
 import { ROUTE_NAMES } from '@/app/router/routes'
 import { TrackRow } from '@/entities/track'
+import { useUserSettingsQuery } from '@/entities/user'
 import { useFavoriteStatusQuery } from '@/features/library'
 import { usePlayerStore } from '@/features/player'
 import {
@@ -35,6 +36,13 @@ const playlistModalStore = usePlaylistModalStore()
 const playlistId = computed(() => String(route.params.id ?? ''))
 const playlistQuery = usePlaylistQuery(playlistId)
 const playlist = computed(() => playlistQuery.data.value)
+const userSettingsQuery = useUserSettingsQuery()
+const visiblePlaylistTracks = computed(() => {
+  const items = playlist.value?.tracks ?? []
+  return userSettingsQuery.data.value?.hideExplicitTracks
+    ? items.filter((item) => !item.track.explicit)
+    : items
+})
 
 const favoriteStatusQuery = useFavoriteStatusQuery(() =>
   (playlist.value?.tracks ?? []).map((item) => item.track.providerId),
@@ -328,9 +336,9 @@ function finishTrackDrag() {
         {{ playlistError }}
       </p>
 
-      <div v-if="playlist.tracks.length" class="track-list">
+      <div v-if="visiblePlaylistTracks.length" class="track-list">
         <div
-          v-for="(item, index) in playlist.tracks"
+          v-for="(item, index) in visiblePlaylistTracks"
           :key="item.id"
           class="track-drag-wrap"
           :class="{

@@ -1,6 +1,10 @@
 import { Injectable, BadRequestException } from '@nestjs/common'
 import { PrismaService } from '../../infrastructure/database/prisma.service.js'
-import type { CompleteOnboardingRequest, OnboardingOptionsResponse } from '@music-app/shared-types'
+import type {
+  CompleteOnboardingRequest,
+  OnboardingOptionsResponse,
+  OnboardingPreferencesResponse,
+} from '@music-app/shared-types'
 
 const OPTIONS: OnboardingOptionsResponse = {
   genres: ['Alternative', 'Electronic', 'Hip-hop', 'Jazz', 'Indie', 'Metal', 'Pop', 'Rock'],
@@ -33,7 +37,35 @@ export class OnboardingService {
   getOptions(): OnboardingOptionsResponse {
     return OPTIONS
   }
+  async getPreferences(userId: string): Promise<OnboardingPreferencesResponse> {
+    const profile = await this.prisma.tasteProfile.findUnique({
+      where: { userId },
+      include: {
+        genres: {
+          where: { source: 'ONBOARDING' },
+          select: { genre: true },
+        },
+        artists: {
+          where: { source: 'ONBOARDING' },
+          select: { artistName: true },
+        },
+      },
+    })
 
+    if (!profile) {
+      return {
+        genres: [],
+        artists: [],
+        moods: [],
+      }
+    }
+
+    return {
+      genres: profile.genres.map((item) => item.genre),
+      artists: profile.artists.map((item) => item.artistName),
+      moods: profile.moods,
+    }
+  }
   async complete(userId: string, data: CompleteOnboardingRequest) {
     if (!data.genres?.length || !data.artists?.length || !data.moods?.length) {
       throw new BadRequestException('Select at least one genre, artist, and mood.')
@@ -62,11 +94,17 @@ export class OnboardingService {
       })
 
       await tx.tasteGenrePreference.deleteMany({
-        where: { profileId: profile.id },
+        where: {
+          profileId: profile.id,
+          source: 'ONBOARDING',
+        },
       })
 
       await tx.tasteArtistPreference.deleteMany({
-        where: { profileId: profile.id },
+        where: {
+          profileId: profile.id,
+          source: 'ONBOARDING',
+        },
       })
 
       await tx.tasteGenrePreference.createMany({
@@ -76,6 +114,7 @@ export class OnboardingService {
           weight: 1,
           source: 'ONBOARDING',
         })),
+        skipDuplicates: true,
       })
 
       await tx.tasteArtistPreference.createMany({
@@ -85,8 +124,16 @@ export class OnboardingService {
           weight: 1,
           source: 'ONBOARDING',
         })),
+        skipDuplicates: true,
       })
-
+      await tx.recommendationCollection.updateMany({
+        where: { userId },
+        data: {
+          nextRefreshAt: null,
+          refreshToken: null,
+          refreshLockUntil: null,
+        },
+      })
       await tx.user.update({
         where: { id: userId },
         data: { onboardingCompleted: true },

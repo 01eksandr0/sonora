@@ -2,6 +2,7 @@ export { useSessionStore } from './model/session.store'
 export { useLoginMutation } from './model/use-login.mutation'
 export { useRegisterMutation } from './model/use-register.mutation'
 export { useLogoutMutation } from './model/use-logout.mutation'
+export { useLogoutAllMutation } from './model/use-logout-all.mutation'
 export {
   loginSchema,
   registerSchema,

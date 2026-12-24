@@ -4,6 +4,7 @@ import {
   Get,
   HttpCode,
   HttpStatus,
+  Patch,
   Post,
   Req,
   Res,
@@ -23,13 +24,17 @@ import {
 import { Throttle } from '@nestjs/throttler'
 import type { AuthResponse, UserWithProfile } from '@music-app/shared-types'
 import type { Request, Response } from 'express'
-import { CurrentUser } from '../../common/decorators/current-user.decorator.js'
+import {
+  CurrentUser,
+  type AuthenticatedUser,
+} from '../../common/decorators/current-user.decorator.js'
 import { JwtAuthGuard } from '../../common/guards/jwt-auth.guard.js'
 import { UsersService, type UserWithProfileEntity } from '../users/users.service.js'
 import { AuthService } from './auth.service.js'
 import { AuthResponseDto, UserWithProfileDto } from './dto/auth-response.dto.js'
 import { LoginDto } from './dto/login.dto.js'
 import { RegisterDto } from './dto/register.dto.js'
+import { ChangePasswordDto } from './dto/change-password.dto.js'
 
 @ApiTags('auth')
 @Controller('auth')
@@ -97,7 +102,6 @@ export class AuthController {
   @ApiOperation({ summary: 'Revoke session and clear authentication cookies' })
   @ApiOkResponse({ description: 'Session successfully revoked' })
   async logout(
-    @CurrentUser() user: UserWithProfileEntity | null,
     @Req() req: Request,
     @Res({ passthrough: true }) res: Response,
   ): Promise<{ success: boolean }> {
@@ -106,7 +110,40 @@ export class AuthController {
       (req.headers['x-refresh-token'] as string | undefined) ??
       (req.body as { refreshToken?: string } | undefined)?.refreshToken
 
-    return this.auth.logout(user?.id, refreshToken, res)
+    return this.auth.logout(refreshToken, res)
+  }
+
+  @Post('logout-all')
+  @UseGuards(JwtAuthGuard)
+  @HttpCode(HttpStatus.OK)
+  @ApiCookieAuth('access_token')
+  @ApiBearerAuth()
+  @ApiOperation({ summary: 'Revoke all user sessions' })
+  @ApiOkResponse({ description: 'All sessions successfully revoked' })
+  @ApiUnauthorizedResponse({ description: 'Authentication required' })
+  async logoutAll(
+    @CurrentUser() user: AuthenticatedUser,
+    @Res({ passthrough: true }) res: Response,
+  ): Promise<{ success: boolean }> {
+    return this.auth.logoutAll(user.id, res)
+  }
+
+  @Patch('password')
+  @UseGuards(JwtAuthGuard)
+  @HttpCode(HttpStatus.OK)
+  @ApiCookieAuth('access_token')
+  @ApiBearerAuth()
+  @ApiOperation({ summary: 'Change account password' })
+  @ApiOkResponse({ description: 'Password changed successfully' })
+  @ApiUnauthorizedResponse({
+    description: 'Authentication required or current password is incorrect',
+  })
+  @ApiBadRequestResponse({ description: 'Validation failed' })
+  async changePassword(
+    @CurrentUser() user: AuthenticatedUser,
+    @Body() dto: ChangePasswordDto,
+  ): Promise<{ success: boolean }> {
+    return this.auth.changePassword(user.id, user.sid, dto.currentPassword, dto.newPassword)
   }
 
   @Get('me')

@@ -42,6 +42,8 @@ const userName = computed(() => {
   return session.user?.profile?.displayName || session.user?.email?.split('@')[0] || 'Alex K.'
 })
 
+const avatarUrl = computed(() => session.user?.profile?.avatarUrl ?? null)
+
 const userInitials = computed(() => {
   const name = userName.value.trim()
   const parts = name.split(/\s+/)
@@ -97,7 +99,10 @@ const userInitials = computed(() => {
       </RouterLink>
 
       <RouterLink class="profile-chip" :to="{ name: ROUTE_NAMES.profile }">
-        <div class="avatar">{{ userInitials }}</div>
+        <div class="avatar">
+          <img v-if="avatarUrl" :src="avatarUrl" :alt="userName" class="avatar-img" />
+          <template v-else>{{ userInitials }}</template>
+        </div>
         <div>
           <strong>{{ userName }}</strong>
           <span>Listening now</span>
@@ -242,8 +247,15 @@ const userInitials = computed(() => {
   font-size: 10px;
   font-weight: 700;
   height: 30px;
+  overflow: hidden;
   place-items: center;
   width: 30px;
+}
+
+.avatar-img {
+  height: 100%;
+  object-fit: cover;
+  width: 100%;
 }
 
 .mobile-nav {
